@@ -58,5 +58,13 @@ toggleBtn.addEventListener("click", () => {
   chrome.runtime.sendMessage({ type: "setPaused", paused: !paused }, () => refresh());
 });
 
+document.getElementById("sidePanelBtn").addEventListener("click", async () => {
+  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (tab && chrome.sidePanel) {
+    await chrome.sidePanel.open({ windowId: tab.windowId });
+    window.close();
+  }
+});
+
 refresh();
 setInterval(refresh, 2500);
