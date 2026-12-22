@@ -890,15 +890,17 @@ async function executeAction(action, p) {
         await dbgPressKey(tab.id, "Enter");
         await new Promise((r) => setTimeout(r, 350));
       }
-      // Cell is now selected in the grid — type directly into it and commit with Enter
+      // Cell is now selected in the grid — clear it, press Enter to open cell editor, type, and Enter to commit
       await dbgPressKey(tab.id, "Backspace");
-      await new Promise((r) => setTimeout(r, 100));
+      await new Promise((r) => setTimeout(r, 120));
       if (val) {
+        await dbgPressKey(tab.id, "Enter");
+        await new Promise((r) => setTimeout(r, 150));
         await dbgTypeText(tab.id, val);
-        await new Promise((r) => setTimeout(r, 100));
+        await new Promise((r) => setTimeout(r, 120));
+        await dbgPressKey(tab.id, "Enter");
+        await new Promise((r) => setTimeout(r, 350));
       }
-      await dbgPressKey(tab.id, "Enter");
-      await new Promise((r) => setTimeout(r, 350));
       return { cell: ref || "active", written: val };
     }
 
