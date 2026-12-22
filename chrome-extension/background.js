@@ -810,13 +810,15 @@ async function executeAction(action, p) {
     }
 
     case "chrome_scroll": {
-      return await runInTab(p.tabId, (dir, amount) => {
+      return await runInTab(p.tabId, async (dir, amount) => {
+        const se = document.scrollingElement || document.documentElement;
         const px = Number(amount) || 600;
         if (dir === "top") window.scrollTo({ top: 0, behavior: "smooth" });
-        else if (dir === "bottom") window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" });
+        else if (dir === "bottom") window.scrollTo({ top: se.scrollHeight, behavior: "smooth" });
         else if (dir === "up") window.scrollBy({ top: -px, behavior: "smooth" });
         else window.scrollBy({ top: px, behavior: "smooth" });
-        return { scrolled: dir || "down", scrollY: Math.round(window.scrollY), height: document.body.scrollHeight };
+        await new Promise((r) => setTimeout(r, 350));
+        return { scrolled: dir || "down", scrollY: Math.round(window.scrollY || se.scrollTop), height: se.scrollHeight };
       }, [p.direction || "down", p.amount || 600]);
     }
 
@@ -891,14 +893,18 @@ async function executeAction(action, p) {
     case "chrome_read_cell": {
       const tab = await getTargetTab(p.tabId);
       await ensureAiGroup(tab.id);
-      const ref = String(p.cell || p.ref || "").trim();
+      const ref = String(p.cell || p.ref || "").trim().toUpperCase();
       if (ref) {
         await dbgClickSelector(tab.id, "#t-name-box");
         await runInTab(tab.id, () => { const nb = document.querySelector("#t-name-box"); if (nb) nb.select(); });
         await dbgPressKey(tab.id, "Backspace");
         await dbgTypeText(tab.id, ref);
         await dbgPressKey(tab.id, "Enter");
-        await new Promise((r) => setTimeout(r, 350));
+        await new Promise((r) => setTimeout(r, 400));
+        const actual = await runInTab(tab.id, () => (document.querySelector("#t-name-box")?.value || "").trim().toUpperCase());
+        if (actual !== ref) {
+          throw new Error(`Failed to navigate to ${ref} (sheet is on ${actual || "unknown"})`);
+        }
       }
       return await runInTab(tab.id, () => {
         const nb = document.querySelector("#t-name-box");
