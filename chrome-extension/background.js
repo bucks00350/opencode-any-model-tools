@@ -864,7 +864,7 @@ async function executeAction(action, p) {
       const ref = String(p.cell || p.ref || "").trim();
       if (ref) {
         await dbgClickSelector(tab.id, "#t-name-box");
-        await dbgPressKey(tab.id, "Control+A");
+        await runInTab(tab.id, () => { const nb = document.querySelector("#t-name-box"); if (nb) nb.select(); });
         await dbgPressKey(tab.id, "Backspace");
         await dbgTypeText(tab.id, ref);
         await dbgPressKey(tab.id, "Enter");
@@ -884,7 +884,7 @@ async function executeAction(action, p) {
       const val = String(p.value ?? "");
       if (ref) {
         await dbgClickSelector(tab.id, "#t-name-box");
-        await dbgPressKey(tab.id, "Control+A");
+        await runInTab(tab.id, () => { const nb = document.querySelector("#t-name-box"); if (nb) nb.select(); });
         await dbgPressKey(tab.id, "Backspace");
         await dbgTypeText(tab.id, ref);
         await dbgPressKey(tab.id, "Enter");
