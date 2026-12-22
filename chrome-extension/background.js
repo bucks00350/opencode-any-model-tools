@@ -895,7 +895,7 @@ async function executeAction(action, p) {
     case "chrome_write_cell": {
       const tab = await getTargetTab(p.tabId);
       await ensureAiGroup(tab.id);
-      const ref = String(p.cell || p.ref || "").trim();
+      const ref = String(p.cell || p.ref || "").trim().toUpperCase();
       const val = String(p.value ?? "");
       if (ref) {
         await dbgClickSelector(tab.id, "#t-name-box");
@@ -903,18 +903,22 @@ async function executeAction(action, p) {
         await dbgPressKey(tab.id, "Backspace");
         await dbgTypeText(tab.id, ref);
         await dbgPressKey(tab.id, "Enter");
-        await new Promise((r) => setTimeout(r, 350));
+        await new Promise((r) => setTimeout(r, 400));
+        const actual = await runInTab(tab.id, () => (document.querySelector("#t-name-box")?.value || "").trim().toUpperCase());
+        if (actual !== ref) {
+          throw new Error(`Failed to navigate to ${ref} (sheet is on ${actual || "unknown"} — check if ${ref} is within sheet bounds)`);
+        }
       }
-      // Cell is now selected in the grid — clear it, press Enter to open cell editor, type, and Enter to commit
+      // Clear cell, enter edit mode with F2/Enter, type via CDP, commit with Enter
       await dbgPressKey(tab.id, "Backspace");
-      await new Promise((r) => setTimeout(r, 120));
+      await new Promise((r) => setTimeout(r, 150));
       if (val) {
         await dbgPressKey(tab.id, "Enter");
-        await new Promise((r) => setTimeout(r, 150));
+        await new Promise((r) => setTimeout(r, 200));
         await dbgTypeText(tab.id, val);
-        await new Promise((r) => setTimeout(r, 120));
+        await new Promise((r) => setTimeout(r, 150));
         await dbgPressKey(tab.id, "Enter");
-        await new Promise((r) => setTimeout(r, 350));
+        await new Promise((r) => setTimeout(r, 400));
       }
       return { cell: ref || "active", written: val };
     }
