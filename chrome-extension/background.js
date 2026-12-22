@@ -884,8 +884,8 @@ async function executeAction(action, p) {
       const tab = await getTargetTab(p.tabId);
       await ensureAiGroup(tab.id);
       const trimmed = String(p.code || "null").trim();
-      const hasReturn = /\breturn\b/.test(trimmed);
-      const expr = hasReturn ? `(async () => { ${trimmed} })()` : `(async () => { return (${trimmed}); })()`;
+      const isTopReturn = /^\s*return\b/.test(trimmed);
+      const expr = isTopReturn ? `(async () => { ${trimmed} })()` : trimmed;
       const res = await dbgSend(tab.id, "Runtime.evaluate", {
         expression: expr,
         awaitPromise: true,
