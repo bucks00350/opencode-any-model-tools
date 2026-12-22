@@ -190,13 +190,13 @@ async function dbgPressKey(tabId, combo) {
   });
 }
 
-async function dbgClickSelector(tabId, selector) {
-  const pos = await runInTab(tabId, (sel) => {
+async function dbgClickSelector(tabId, selector, alignLeft = false) {
+  const pos = await runInTab(tabId, (sel, left) => {
     const el = document.querySelector(sel);
     if (!el) return null;
     const r = el.getBoundingClientRect();
-    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
-  }, [selector]);
+    return { x: Math.round(left ? r.left + 12 : r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+  }, [selector, alignLeft]);
   if (!pos) throw new Error(`Element not found: ${selector}`);
   await dbgSend(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", x: pos.x, y: pos.y });
   await dbgSend(tabId, "Input.dispatchMouseEvent", { type: "mousePressed", x: pos.x, y: pos.y, button: "left", clickCount: 1 });
@@ -895,9 +895,8 @@ async function executeAction(action, p) {
       await ensureAiGroup(tab.id);
       const ref = String(p.cell || p.ref || "").trim().toUpperCase();
       if (ref) {
-        await dbgClickSelector(tab.id, "#t-name-box");
-        await runInTab(tab.id, () => { const nb = document.querySelector("#t-name-box"); if (nb) nb.select(); });
-        await dbgPressKey(tab.id, "Backspace");
+        await dbgClickSelector(tab.id, "#t-name-box", true);
+        await runInTab(tab.id, () => { const nb = document.querySelector("#t-name-box"); if (nb) { nb.focus(); nb.value = ""; } });
         await dbgTypeText(tab.id, ref);
         await dbgPressKey(tab.id, "Enter");
         await new Promise((r) => setTimeout(r, 400));
@@ -919,9 +918,8 @@ async function executeAction(action, p) {
       const ref = String(p.cell || p.ref || "").trim().toUpperCase();
       const val = String(p.value ?? "");
       if (ref) {
-        await dbgClickSelector(tab.id, "#t-name-box");
-        await runInTab(tab.id, () => { const nb = document.querySelector("#t-name-box"); if (nb) nb.select(); });
-        await dbgPressKey(tab.id, "Backspace");
+        await dbgClickSelector(tab.id, "#t-name-box", true);
+        await runInTab(tab.id, () => { const nb = document.querySelector("#t-name-box"); if (nb) { nb.focus(); nb.value = ""; } });
         await dbgTypeText(tab.id, ref);
         await dbgPressKey(tab.id, "Enter");
         await new Promise((r) => setTimeout(r, 400));
@@ -930,16 +928,14 @@ async function executeAction(action, p) {
           throw new Error(`Failed to navigate to ${ref} (sheet is on ${actual || "unknown"} — check if ${ref} is within sheet bounds)`);
         }
       }
-      // Clear cell, enter edit mode with F2/Enter, type via CDP, commit with Enter
-      await dbgPressKey(tab.id, "Backspace");
-      await new Promise((r) => setTimeout(r, 150));
       if (val) {
-        await dbgPressKey(tab.id, "Enter");
-        await new Promise((r) => setTimeout(r, 200));
         await dbgTypeText(tab.id, val);
         await new Promise((r) => setTimeout(r, 150));
         await dbgPressKey(tab.id, "Enter");
         await new Promise((r) => setTimeout(r, 400));
+      } else {
+        await dbgPressKey(tab.id, "Backspace");
+        await new Promise((r) => setTimeout(r, 200));
       }
       return { cell: ref || "active", written: val };
     }
