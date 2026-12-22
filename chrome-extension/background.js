@@ -107,9 +107,14 @@ async function handleJob(job) {
 
 async function getTargetTab(tabId) {
   if (tabId) return await chrome.tabs.get(tabId);
-  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-  if (!tab) throw new Error("No active Chrome tab found");
-  return tab;
+  const [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  const isWeb = (t) => t && /^https?:\/\//i.test(t.url || "");
+  if (isWeb(active)) return active;
+  const all = await chrome.tabs.query({ lastFocusedWindow: true });
+  const webTabs = all.filter(isWeb);
+  if (webTabs.length) return webTabs[webTabs.length - 1];
+  if (active) return active;
+  throw new Error("No Chrome tab found");
 }
 
 const attachedTabs = new Set();
@@ -268,68 +273,90 @@ async function executeAction(action, p) {
     }
 
     case "chrome_read_page": {
-      return await runInTab(p.tabId, (maxLen) => {
-        const cssPath = (el) => {
-          if (el.id) return "#" + CSS.escape(el.id);
-          if (el.name) return `${el.tagName.toLowerCase()}[name="${CSS.escape(el.name)}"]`;
-          const cls = (el.className && typeof el.className === "string")
-            ? el.className.trim().split(/\s+/).slice(0, 2).map((c) => "." + CSS.escape(c)).join("")
-            : "";
-          return el.tagName.toLowerCase() + cls;
-        };
-        const getLabel = (el) => {
-          if (el.getAttribute("aria-label")) return el.getAttribute("aria-label");
-          if (el.getAttribute("aria-labelledby")) {
-            const ids = el.getAttribute("aria-labelledby").split(/\s+/);
-            const txt = ids.map((id) => document.getElementById(id)?.innerText || "").join(" ").trim();
-            if (txt) return txt;
-          }
-          if (el.id) {
-            const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
-            if (l) return l.innerText.trim();
-          }
-          const parentLabel = el.closest("label");
-          if (parentLabel) return parentLabel.innerText.trim();
-          const gformItem = el.closest('[role="listitem"]');
-          if (gformItem) {
-            const heading = gformItem.querySelector('[role="heading"]');
-            if (heading) return heading.innerText.trim();
-          }
-          return el.placeholder || el.name || "";
-        };
-        const inputs = [...document.querySelectorAll("input, textarea, select")]
-          .filter((el) => el.type !== "hidden" && el.offsetParent !== null)
-          .slice(0, 80)
-          .map((el) => ({
-            tag: el.tagName.toLowerCase(),
-            type: el.type || "",
-            label: getLabel(el).slice(0, 80),
-            placeholder: (el.placeholder || "").slice(0, 60),
-            value: el.type === "password" ? "***" : String(el.value || "").slice(0, 60),
-            selector: cssPath(el),
-          }));
-        const buttons = [...document.querySelectorAll("button, a, [role='button'], [role='radio'], [role='checkbox'], input[type='submit']")]
-          .filter((el) => el.offsetParent !== null && (el.innerText || el.value || el.getAttribute("aria-label")))
-          .slice(0, 60)
-          .map((el) => ({
-            tag: el.tagName.toLowerCase(),
-            text: (el.innerText || el.value || el.getAttribute("aria-label") || "").trim().slice(0, 60),
-            href: el.href || undefined,
-            selector: cssPath(el),
-          }));
-        return {
-          title: document.title,
-          url: location.href,
-          ready: document.readyState === "complete",
-          text: (document.body?.innerText || "").slice(0, maxLen || 6000),
-          inputs,
-          buttons,
-        };
-      }, [p.maxTextLength || 6000]);
+      const tab = await getTargetTab(p.tabId);
+      await ensureAiGroup(tab.id);
+      const frames = await chrome.scripting.executeScript({
+        target: { tabId: tab.id, allFrames: true },
+        func: (maxLen) => {
+          const cssPath = (el) => {
+            if (el.id) return "#" + CSS.escape(el.id);
+            if (el.name) return `${el.tagName.toLowerCase()}[name="${CSS.escape(el.name)}"]`;
+            const cls = (el.className && typeof el.className === "string")
+              ? el.className.trim().split(/\s+/).slice(0, 2).map((c) => "." + CSS.escape(c)).join("")
+              : "";
+            return el.tagName.toLowerCase() + cls;
+          };
+          const getLabel = (el) => {
+            if (el.getAttribute("aria-label")) return el.getAttribute("aria-label");
+            if (el.getAttribute("aria-labelledby")) {
+              const ids = el.getAttribute("aria-labelledby").split(/\s+/);
+              const txt = ids.map((id) => document.getElementById(id)?.innerText || "").join(" ").trim();
+              if (txt) return txt;
+            }
+            if (el.id) {
+              const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+              if (l) return l.innerText.trim();
+            }
+            const parentLabel = el.closest("label");
+            if (parentLabel) return parentLabel.innerText.trim();
+            const gformItem = el.closest('[role="listitem"]');
+            if (gformItem) {
+              const heading = gformItem.querySelector('[role="heading"]');
+              if (heading) return heading.innerText.trim();
+            }
+            return el.placeholder || el.name || "";
+          };
+          const inputs = [...document.querySelectorAll("input, textarea, select")]
+            .filter((el) => el.type !== "hidden" && el.offsetParent !== null)
+            .slice(0, 80)
+            .map((el) => ({
+              tag: el.tagName.toLowerCase(),
+              type: el.type || "",
+              label: getLabel(el).slice(0, 80),
+              placeholder: (el.placeholder || "").slice(0, 60),
+              value: el.type === "password" ? "***" : String(el.value || "").slice(0, 60),
+              selector: cssPath(el),
+            }));
+          const buttons = [...document.querySelectorAll("button, a, [role='button'], [role='radio'], [role='checkbox'], input[type='submit']")]
+            .filter((el) => el.offsetParent !== null && (el.innerText || el.value || el.getAttribute("aria-label")))
+            .slice(0, 60)
+            .map((el) => ({
+              tag: el.tagName.toLowerCase(),
+              text: (el.innerText || el.value || el.getAttribute("aria-label") || "").trim().slice(0, 60),
+              href: el.href || undefined,
+              selector: cssPath(el),
+            }));
+          return {
+            isTop: window === window.top,
+            title: document.title,
+            url: location.href,
+            ready: document.readyState === "complete",
+            text: (document.body?.innerText || "").slice(0, maxLen || 6000),
+            inputs,
+            buttons,
+          };
+        },
+        args: [p.maxTextLength || 6000],
+      });
+      const valid = (frames || []).map((f) => f.result).filter(Boolean);
+      const top = valid.find((f) => f.isTop) || valid[0] || {};
+      const allInputs = valid.flatMap((f) => f.inputs || []).slice(0, 120);
+      const allButtons = valid.flatMap((f) => f.buttons || []).slice(0, 100);
+      const extraText = valid.filter((f) => !f.isTop && f.text).map((f) => f.text).join("\n").slice(0, 2000);
+      return {
+        title: top.title || tab.title,
+        url: top.url || tab.url,
+        ready: !!top.ready,
+        text: extraText ? `${top.text || ""}\n\n[IFRAME]\n${extraText}` : (top.text || ""),
+        inputs: allInputs,
+        buttons: allButtons,
+      };
     }
 
     case "chrome_click": {
-      return await runInTab(p.tabId, async (selector, text) => {
+      const tab = await getTargetTab(p.tabId);
+      await ensureAiGroup(tab.id);
+      const loc = await runInTab(tab.id, async (selector, text) => {
         const moveCursor = async (el) => {
           let c = document.getElementById("__ai_cursor__");
           if (!c) {
@@ -354,6 +381,7 @@ async function executeAction(action, p) {
           document.documentElement.appendChild(rip);
           requestAnimationFrame(() => { rip.style.transform = "scale(1.6)"; rip.style.opacity = "0"; });
           setTimeout(() => rip.remove(), 380);
+          return { x, y };
         };
         let el = selector ? document.querySelector(selector) : null;
         if (!el && text) {
@@ -366,13 +394,15 @@ async function executeAction(action, p) {
             || fallback.find((e) => e.offsetParent !== null && (e.innerText || e.value || "").trim().toLowerCase().includes(t));
         }
         if (!el) throw new Error(`Element not found (selector=${selector || ""}, text=${text || ""})`);
-        await moveCursor(el);
-        const r = el.getBoundingClientRect();
-        const opts = { bubbles: true, cancelable: true, view: window, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
-        ["pointerdown", "mousedown", "pointerup", "mouseup", "click"].forEach((ev) => el.dispatchEvent(new MouseEvent(ev, opts)));
-        el.click();
-        return { clicked: (el.innerText || el.value || el.tagName).trim().slice(0, 80) };
+        const pos = await moveCursor(el);
+        return { clicked: (el.innerText || el.value || el.tagName).trim().slice(0, 80), x: pos.x, y: pos.y };
       }, [p.selector || "", p.text || ""]);
+
+      // Dispatch a real trusted mouse click via chrome.debugger
+      await dbgSend(tab.id, "Input.dispatchMouseEvent", { type: "mouseMoved", x: loc.x, y: loc.y });
+      await dbgSend(tab.id, "Input.dispatchMouseEvent", { type: "mousePressed", x: loc.x, y: loc.y, button: "left", clickCount: 1 });
+      await dbgSend(tab.id, "Input.dispatchMouseEvent", { type: "mouseReleased", x: loc.x, y: loc.y, button: "left", clickCount: 1 });
+      return { clicked: true, text: loc.clicked, x: loc.x, y: loc.y };
     }
 
     case "chrome_fill": {
@@ -480,7 +510,11 @@ async function executeAction(action, p) {
     }
 
     case "chrome_fill_form": {
-      return await runInTab(p.tabId, async (fieldsMap) => {
+      const tab = await getTargetTab(p.tabId);
+      await ensureAiGroup(tab.id);
+      const frames = await chrome.scripting.executeScript({
+        target: { tabId: tab.id, allFrames: true },
+        func: async (fieldsMap) => {
         const moveCursor = async (el) => {
           let c = document.getElementById("__ai_cursor__");
           if (!c) {
@@ -601,7 +635,16 @@ async function executeAction(action, p) {
           }
         }
         return results;
-      }, [p.fields || {}]);
+      },
+        args: [p.fields || {}],
+      });
+      const merged = {};
+      for (const f of frames || []) {
+        for (const [k, v] of Object.entries(f.result || {})) {
+          if (!merged[k] || merged[k] === "not_found") merged[k] = v;
+        }
+      }
+      return merged;
     }
 
     case "chrome_press_key": {
