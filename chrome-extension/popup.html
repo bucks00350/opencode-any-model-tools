@@ -3,17 +3,19 @@
 <head>
   <meta charset="utf-8" />
   <style>
-    body { width: 300px; margin: 0; padding: 14px; font-family: system-ui, sans-serif; background: #111827; color: #f9fafb; }
-    .row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    body { width: 310px; margin: 0; padding: 14px; font-family: system-ui, sans-serif; background: #111827; color: #f9fafb; }
+    .row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; gap: 8px; }
     .title { font-weight: 700; font-size: 14px; }
     .badge { padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
     .on { background: #16a34a; color: #fff; }
     .off { background: #dc2626; color: #fff; }
     .paused { background: #6b7280; color: #fff; }
-    button { width: 100%; padding: 8px; border: 0; border-radius: 6px; font-weight: 600; cursor: pointer; background: #2563eb; color: #fff; margin-bottom: 12px; }
+    button { width: 100%; padding: 8px; border: 0; border-radius: 6px; font-weight: 600; cursor: pointer; background: #2563eb; color: #fff; margin-bottom: 10px; }
     button.stop { background: #dc2626; }
+    input, select { background: #1f2937; color: #f9fafb; border: 1px solid #374151; border-radius: 6px; padding: 5px 8px; font-size: 12px; }
+    input { flex: 1; }
     .sub { font-size: 11px; color: #9ca3af; margin-bottom: 6px; }
-    .logs { max-height: 180px; overflow-y: auto; background: #1f2937; border-radius: 6px; padding: 8px; font-size: 11px; font-family: monospace; }
+    .logs { max-height: 160px; overflow-y: auto; background: #1f2937; border-radius: 6px; padding: 8px; font-size: 11px; font-family: monospace; }
     .log { padding: 3px 0; border-bottom: 1px solid #374151; }
     .log:last-child { border-bottom: 0; }
   </style>
@@ -24,6 +26,19 @@
     <span id="badge" class="badge off">Checking...</span>
   </div>
   <button id="toggleBtn">Pause AI Control</button>
+  <div class="sub">Tab Group Label &amp; Color:</div>
+  <div class="row">
+    <input id="groupTitle" type="text" placeholder="AI" maxlength="18" />
+    <select id="groupColor">
+      <option value="orange">Orange</option>
+      <option value="blue">Blue</option>
+      <option value="purple">Purple</option>
+      <option value="green">Green</option>
+      <option value="pink">Pink</option>
+      <option value="cyan">Cyan</option>
+      <option value="red">Red</option>
+    </select>
+  </div>
   <div class="sub">Bridge: 127.0.0.1:4142 (MCP + HTTP)</div>
   <div class="sub">Recent AI Actions:</div>
   <div id="logs" class="logs">No actions yet.</div>

@@ -1,8 +1,26 @@
 const badge = document.getElementById("badge");
 const toggleBtn = document.getElementById("toggleBtn");
 const logsEl = document.getElementById("logs");
+const groupTitleEl = document.getElementById("groupTitle");
+const groupColorEl = document.getElementById("groupColor");
 
 let paused = false;
+
+chrome.storage.local.get(["groupTitle", "groupColor"], (d) => {
+  groupTitleEl.value = d.groupTitle || "AI";
+  groupColorEl.value = d.groupColor || "orange";
+});
+
+function saveGroup() {
+  chrome.runtime.sendMessage({
+    type: "setGroup",
+    groupTitle: groupTitleEl.value.trim() || "AI",
+    groupColor: groupColorEl.value || "orange",
+  });
+}
+
+groupTitleEl.addEventListener("change", saveGroup);
+groupColorEl.addEventListener("change", saveGroup);
 
 async function refresh() {
   chrome.runtime.sendMessage({ type: "getState" }, async (state) => {

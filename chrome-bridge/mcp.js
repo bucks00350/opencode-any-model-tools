@@ -109,6 +109,19 @@ const TOOLS = [
     },
   },
   {
+    name: "chrome_wait_for",
+    description: "Wait until specific text or a CSS selector appears on the page (useful after clicking Next on multi-page forms).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        text: { type: "string", description: "Text to wait for" },
+        selector: { type: "string", description: "CSS selector to wait for" },
+        timeoutMs: { type: "number", description: "Max wait in ms (default 10000)" },
+        tabId: { type: "number" },
+      },
+    },
+  },
+  {
     name: "chrome_eval",
     description: "Run JavaScript in the active tab and return the result.",
     inputSchema: {

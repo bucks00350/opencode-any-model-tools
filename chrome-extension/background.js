@@ -2,9 +2,13 @@
 const BRIDGE_URL = "http://127.0.0.1:4142";
 let polling = false;
 let paused = false;
+let groupTitle = "AI";
+let groupColor = "orange";
 
-chrome.storage.local.get(["paused"], (d) => {
+chrome.storage.local.get(["paused", "groupTitle", "groupColor"], (d) => {
   paused = !!d.paused;
+  if (d.groupTitle) groupTitle = d.groupTitle;
+  if (d.groupColor) groupColor = d.groupColor;
   updateBadge();
   startPolling();
 });
@@ -21,6 +25,11 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     updateBadge();
     if (!paused && !polling) startPolling();
     sendResponse({ ok: true, paused });
+  } else if (msg.type === "setGroup") {
+    groupTitle = msg.groupTitle || "AI";
+    groupColor = msg.groupColor || "orange";
+    chrome.storage.local.set({ groupTitle, groupColor });
+    sendResponse({ ok: true });
   } else if (msg.type === "getState") {
     sendResponse({ paused, bridgeUrl: BRIDGE_URL });
   }
@@ -61,6 +70,9 @@ async function startPolling() {
 }
 
 async function handleJob(job) {
+  const glowActions = new Set(["chrome_click", "chrome_fill", "chrome_fill_form"]);
+  const showGlow = glowActions.has(job.action);
+  if (showGlow) await setPageGlow(job.params?.tabId, true);
   try {
     const result = await executeAction(job.action, job.params || {});
     await fetch(`${BRIDGE_URL}/result`, {
@@ -74,6 +86,8 @@ async function handleJob(job) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: job.id, error: err.message || String(err) }),
     });
+  } finally {
+    if (showGlow) await setPageGlow(job.params?.tabId, false);
   }
 }
 
@@ -88,15 +102,45 @@ async function ensureAiGroup(tabId) {
   try {
     if (!chrome.tabGroups) return;
     const tab = await chrome.tabs.get(tabId);
-    const groups = await chrome.tabGroups.query({ windowId: tab.windowId, title: "AI" });
+    const groups = await chrome.tabGroups.query({ windowId: tab.windowId, title: groupTitle });
     if (groups.length > 0) {
       if (tab.groupId !== groups[0].id) {
         await chrome.tabs.group({ groupId: groups[0].id, tabIds: [tabId] });
       }
+      await chrome.tabGroups.update(groups[0].id, { color: groupColor });
     } else {
       const groupId = await chrome.tabs.group({ tabIds: [tabId] });
-      await chrome.tabGroups.update(groupId, { title: "AI", color: "orange" });
+      await chrome.tabGroups.update(groupId, { title: groupTitle, color: groupColor });
     }
+  } catch {}
+}
+
+async function setPageGlow(tabId, on) {
+  try {
+    const tab = await getTargetTab(tabId);
+    await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: (active) => {
+        let g = document.getElementById("__ai_glow_border__");
+        if (active) {
+          if (!g) {
+            g = document.createElement("div");
+            g.id = "__ai_glow_border__";
+            Object.assign(g.style, {
+              position: "fixed", inset: "0", pointerEvents: "none", zIndex: "2147483645",
+              boxShadow: "inset 0 0 0 3px rgba(249,115,22,0.85), inset 0 0 24px rgba(249,115,22,0.35)",
+              transition: "opacity 0.3s ease", opacity: "0",
+            });
+            document.documentElement.appendChild(g);
+          }
+          requestAnimationFrame(() => { g.style.opacity = "1"; });
+        } else if (g) {
+          g.style.opacity = "0";
+          setTimeout(() => g.remove(), 350);
+        }
+      },
+      args: [on],
+    });
   } catch {}
 }
 
@@ -459,6 +503,18 @@ async function executeAction(action, p) {
         if (key === "Enter" && target.form) target.form.requestSubmit();
         return { pressed: key };
       }, [p.key || "Enter"]);
+    }
+
+    case "chrome_wait_for": {
+      return await runInTab(p.tabId, async (text, selector, timeoutMs) => {
+        const end = Date.now() + (timeoutMs || 10000);
+        while (Date.now() < end) {
+          if (selector && document.querySelector(selector)) return { found: true, selector };
+          if (text && (document.body?.innerText || "").toLowerCase().includes(text.toLowerCase())) return { found: true, text };
+          await new Promise((r) => setTimeout(r, 250));
+        }
+        return { found: false, timedOut: true };
+      }, [p.text || "", p.selector || "", p.timeoutMs || 10000]);
     }
 
     case "chrome_eval": {
