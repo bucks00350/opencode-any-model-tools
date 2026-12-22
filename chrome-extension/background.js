@@ -895,14 +895,15 @@ async function executeAction(action, p) {
       await ensureAiGroup(tab.id);
       const ref = String(p.cell || p.ref || "").trim().toUpperCase();
       if (ref) {
+        const before = await runInTab(tab.id, () => (document.querySelector("#t-name-box")?.value || "").trim().toUpperCase());
         await dbgClickSelector(tab.id, "#t-name-box", true);
         await runInTab(tab.id, () => { const nb = document.querySelector("#t-name-box"); if (nb) { nb.focus(); nb.value = ""; } });
         await dbgTypeText(tab.id, ref);
         await dbgPressKey(tab.id, "Enter");
         await new Promise((r) => setTimeout(r, 400));
         const actual = await runInTab(tab.id, () => (document.querySelector("#t-name-box")?.value || "").trim().toUpperCase());
-        if (actual !== ref) {
-          throw new Error(`Failed to navigate to ${ref} (sheet is on ${actual || "unknown"})`);
+        if (actual !== ref && actual === before) {
+          throw new Error(`Failed to navigate to ${ref} (sheet stayed on ${actual || "unknown"})`);
         }
       }
       return await runInTab(tab.id, () => {
@@ -918,14 +919,15 @@ async function executeAction(action, p) {
       const ref = String(p.cell || p.ref || "").trim().toUpperCase();
       const val = String(p.value ?? "");
       if (ref) {
+        const before = await runInTab(tab.id, () => (document.querySelector("#t-name-box")?.value || "").trim().toUpperCase());
         await dbgClickSelector(tab.id, "#t-name-box", true);
         await runInTab(tab.id, () => { const nb = document.querySelector("#t-name-box"); if (nb) { nb.focus(); nb.value = ""; } });
         await dbgTypeText(tab.id, ref);
         await dbgPressKey(tab.id, "Enter");
         await new Promise((r) => setTimeout(r, 400));
         const actual = await runInTab(tab.id, () => (document.querySelector("#t-name-box")?.value || "").trim().toUpperCase());
-        if (actual !== ref) {
-          throw new Error(`Failed to navigate to ${ref} (sheet is on ${actual || "unknown"} — check if ${ref} is within sheet bounds)`);
+        if (actual !== ref && actual === before) {
+          throw new Error(`Failed to navigate to ${ref} (sheet stayed on ${actual || "unknown"})`);
         }
       }
       if (val) {
