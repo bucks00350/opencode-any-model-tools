@@ -189,23 +189,62 @@ async function executeAction(action, p) {
     }
 
     case "chrome_click": {
-      return await runInTab(p.tabId, (selector, text) => {
+      return await runInTab(p.tabId, async (selector, text) => {
+        const moveCursor = async (el) => {
+          let c = document.getElementById("__ai_cursor__");
+          if (!c) {
+            c = document.createElement("div");
+            c.id = "__ai_cursor__";
+            c.innerHTML = `<svg width="24" height="24" viewBox="0 0 24 24" fill="#2563eb" stroke="#fff" stroke-width="1.8"><path d="M4 2l16 9-7 2-3 8z"/></svg><span style="background:#2563eb;color:#fff;font:600 10px/1 system-ui;padding:2px 6px;border-radius:999px;margin-left:4px;box-shadow:0 2px 6px rgba(0,0,0,.3)">AI</span>`;
+            Object.assign(c.style, { position: "fixed", top: "0px", left: "0px", zIndex: "2147483647", pointerEvents: "none", display: "flex", alignItems: "center", transition: "transform 0.35s cubic-bezier(0.22,1,0.36,1)", transform: "translate(20px, 20px)" });
+            document.documentElement.appendChild(c);
+          }
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+          await new Promise((r) => setTimeout(r, 150));
+          const rect = el.getBoundingClientRect();
+          const x = Math.round(rect.left + rect.width / 2);
+          const y = Math.round(rect.top + rect.height / 2);
+          c.style.transform = `translate(${x}px, ${y}px)`;
+          await new Promise((r) => setTimeout(r, 380));
+          const rip = document.createElement("div");
+          Object.assign(rip.style, { position: "fixed", left: `${x - 14}px`, top: `${y - 14}px`, width: "28px", height: "28px", borderRadius: "50%", border: "3px solid #2563eb", zIndex: "2147483646", pointerEvents: "none", transition: "transform 0.35s ease-out, opacity 0.35s ease-out", transform: "scale(0.4)", opacity: "1" });
+          document.documentElement.appendChild(rip);
+          requestAnimationFrame(() => { rip.style.transform = "scale(1.6)"; rip.style.opacity = "0"; });
+          setTimeout(() => rip.remove(), 380);
+        };
         let el = selector ? document.querySelector(selector) : null;
         if (!el && text) {
           const t = text.toLowerCase().trim();
-          const all = [...document.querySelectorAll("button, a, [role='button'], input[type='submit'], label, span, div")];
+          const all = [...document.querySelectorAll("button, a, [role='button'], [role='radio'], [role='checkbox'], input[type='submit'], label, span, div")];
           el = all.find((e) => e.offsetParent !== null && (e.innerText || e.value || "").trim().toLowerCase() === t)
             || all.find((e) => e.offsetParent !== null && (e.innerText || e.value || "").trim().toLowerCase().includes(t));
         }
         if (!el) throw new Error(`Element not found (selector=${selector || ""}, text=${text || ""})`);
-        el.scrollIntoView({ behavior: "instant", block: "center" });
+        await moveCursor(el);
         el.click();
         return { clicked: (el.innerText || el.value || el.tagName).trim().slice(0, 80) };
       }, [p.selector || "", p.text || ""]);
     }
 
     case "chrome_fill": {
-      return await runInTab(p.tabId, (selector, label, value) => {
+      return await runInTab(p.tabId, async (selector, label, value) => {
+        const moveCursor = async (el) => {
+          let c = document.getElementById("__ai_cursor__");
+          if (!c) {
+            c = document.createElement("div");
+            c.id = "__ai_cursor__";
+            c.innerHTML = `<svg width="24" height="24" viewBox="0 0 24 24" fill="#2563eb" stroke="#fff" stroke-width="1.8"><path d="M4 2l16 9-7 2-3 8z"/></svg><span style="background:#2563eb;color:#fff;font:600 10px/1 system-ui;padding:2px 6px;border-radius:999px;margin-left:4px;box-shadow:0 2px 6px rgba(0,0,0,.3)">AI</span>`;
+            Object.assign(c.style, { position: "fixed", top: "0px", left: "0px", zIndex: "2147483647", pointerEvents: "none", display: "flex", alignItems: "center", transition: "transform 0.35s cubic-bezier(0.22,1,0.36,1)", transform: "translate(20px, 20px)" });
+            document.documentElement.appendChild(c);
+          }
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+          await new Promise((r) => setTimeout(r, 150));
+          const rect = el.getBoundingClientRect();
+          const x = Math.round(rect.left + Math.min(rect.width / 2, 80));
+          const y = Math.round(rect.top + rect.height / 2);
+          c.style.transform = `translate(${x}px, ${y}px)`;
+          await new Promise((r) => setTimeout(r, 380));
+        };
         const findField = (sel, lbl) => {
           if (sel) {
             const direct = document.querySelector(sel);
@@ -230,8 +269,10 @@ async function executeAction(action, p) {
           }
           return null;
         };
-        const setVal = (el, val) => {
-          el.scrollIntoView({ behavior: "instant", block: "center" });
+        const setVal = async (el, val) => {
+          await moveCursor(el);
+          const prevOutline = el.style.outline;
+          el.style.outline = "2px solid #2563eb";
           el.focus();
           if (el.tagName === "SELECT") {
             const opt = [...el.options].find((o) => o.text.toLowerCase().includes(val.toLowerCase()) || o.value.toLowerCase() === val.toLowerCase());
@@ -244,20 +285,42 @@ async function executeAction(action, p) {
           }
           el.dispatchEvent(new Event("input", { bubbles: true }));
           el.dispatchEvent(new Event("change", { bubbles: true }));
+          await new Promise((r) => setTimeout(r, 150));
+          el.style.outline = prevOutline;
           el.blur();
         };
         const el = findField(selector, label);
         if (!el) throw new Error(`Field not found (selector=${selector || ""}, label=${label || ""})`);
-        setVal(el, String(value));
+        await setVal(el, String(value));
         return { filled: label || selector, tag: el.tagName.toLowerCase() };
       }, [p.selector || "", p.label || "", p.value ?? ""]);
     }
 
     case "chrome_fill_form": {
-      return await runInTab(p.tabId, (fieldsMap) => {
+      return await runInTab(p.tabId, async (fieldsMap) => {
+        const moveCursor = async (el) => {
+          let c = document.getElementById("__ai_cursor__");
+          if (!c) {
+            c = document.createElement("div");
+            c.id = "__ai_cursor__";
+            c.innerHTML = `<svg width="24" height="24" viewBox="0 0 24 24" fill="#2563eb" stroke="#fff" stroke-width="1.8"><path d="M4 2l16 9-7 2-3 8z"/></svg><span style="background:#2563eb;color:#fff;font:600 10px/1 system-ui;padding:2px 6px;border-radius:999px;margin-left:4px;box-shadow:0 2px 6px rgba(0,0,0,.3)">AI</span>`;
+            Object.assign(c.style, { position: "fixed", top: "0px", left: "0px", zIndex: "2147483647", pointerEvents: "none", display: "flex", alignItems: "center", transition: "transform 0.35s cubic-bezier(0.22,1,0.36,1)", transform: "translate(20px, 20px)" });
+            document.documentElement.appendChild(c);
+          }
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+          await new Promise((r) => setTimeout(r, 150));
+          const rect = el.getBoundingClientRect();
+          const x = Math.round(rect.left + Math.min(rect.width / 2, 80));
+          const y = Math.round(rect.top + rect.height / 2);
+          c.style.transform = `translate(${x}px, ${y}px)`;
+          await new Promise((r) => setTimeout(r, 380));
+        };
         const results = {};
         const all = [...document.querySelectorAll("input, textarea, select")].filter((e) => e.type !== "hidden");
-        const setVal = (el, val) => {
+        const setVal = async (el, val) => {
+          await moveCursor(el);
+          const prevOutline = el.style.outline;
+          el.style.outline = "2px solid #2563eb";
           el.focus();
           if (el.tagName === "SELECT") {
             const opt = [...el.options].find((o) => o.text.toLowerCase().includes(val.toLowerCase()) || o.value.toLowerCase() === val.toLowerCase());
@@ -270,6 +333,8 @@ async function executeAction(action, p) {
           }
           el.dispatchEvent(new Event("input", { bubbles: true }));
           el.dispatchEvent(new Event("change", { bubbles: true }));
+          await new Promise((r) => setTimeout(r, 150));
+          el.style.outline = prevOutline;
         };
         for (const [key, val] of Object.entries(fieldsMap || {})) {
           let el = null;
@@ -293,7 +358,7 @@ async function executeAction(action, p) {
             });
           }
           if (el) {
-            setVal(el, String(val));
+            await setVal(el, String(val));
             results[key] = "filled";
           } else {
             results[key] = "not_found";
