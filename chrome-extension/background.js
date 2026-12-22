@@ -191,11 +191,31 @@ async function dbgPressKey(tabId, combo) {
 }
 
 async function dbgClickSelector(tabId, selector, alignLeft = false) {
-  const pos = await runInTab(tabId, (sel, left) => {
+  const pos = await runInTab(tabId, async (sel, left) => {
     const el = document.querySelector(sel);
     if (!el) return null;
     const r = el.getBoundingClientRect();
-    return { x: Math.round(left ? r.left + 12 : r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+    const x = Math.round(left ? r.left + 12 : r.left + r.width / 2);
+    const y = Math.round(r.top + r.height / 2);
+    let c = document.getElementById("__ai_cursor__");
+    if (!c) {
+      c = document.createElement("div");
+      c.id = "__ai_cursor__";
+      c.innerHTML = `<svg width="34" height="34" viewBox="0 0 24 24" fill="#2563eb" stroke="#fff" stroke-width="1.6" style="filter:drop-shadow(0 3px 6px rgba(0,0,0,.35))"><path d="M4 2l16 9-7 2-3 8z"/></svg><span id="__ai_cursor_lbl__" style="background:#2563eb;color:#fff;font:700 11px/1 system-ui;padding:3px 7px;border-radius:999px;margin-left:2px;box-shadow:0 2px 6px rgba(0,0,0,.3)">AI • Clicking</span>`;
+      Object.assign(c.style, { position: "fixed", top: "0px", left: "0px", zIndex: "2147483647", pointerEvents: "none", display: "flex", alignItems: "center", transition: "transform 0.3s cubic-bezier(0.22,1,0.36,1)", transform: "translate(20px, 20px)" });
+      document.documentElement.appendChild(c);
+    } else {
+      const lbl = c.querySelector("#__ai_cursor_lbl__");
+      if (lbl) lbl.textContent = "AI • Clicking";
+    }
+    c.style.transform = `translate(${x}px, ${y}px)`;
+    await new Promise((res) => setTimeout(res, 320));
+    const glow = document.createElement("div");
+    Object.assign(glow.style, { position: "fixed", left: `${x - 22}px`, top: `${y - 22}px`, width: "44px", height: "44px", borderRadius: "50%", background: "radial-gradient(circle, rgba(59,130,246,0.65) 0%, rgba(59,130,246,0) 70%)", boxShadow: "0 0 18px 6px rgba(59,130,246,0.55)", border: "2px solid rgba(96,165,250,0.9)", zIndex: "2147483646", pointerEvents: "none", transition: "transform 0.45s ease-out, opacity 0.45s ease-out", transform: "scale(0.35)", opacity: "1" });
+    document.documentElement.appendChild(glow);
+    requestAnimationFrame(() => { glow.style.transform = "scale(1.8)"; glow.style.opacity = "0"; });
+    setTimeout(() => glow.remove(), 480);
+    return { x, y };
   }, [selector, alignLeft]);
   if (!pos) throw new Error(`Element not found: ${selector}`);
   await dbgSend(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", x: pos.x, y: pos.y });
@@ -421,10 +441,10 @@ async function executeAction(action, p) {
           c.style.transform = `translate(${x}px, ${y}px)`;
           await new Promise((r) => setTimeout(r, 380));
           const rip = document.createElement("div");
-          Object.assign(rip.style, { position: "fixed", left: `${x - 14}px`, top: `${y - 14}px`, width: "28px", height: "28px", borderRadius: "50%", border: "3px solid #2563eb", zIndex: "2147483646", pointerEvents: "none", transition: "transform 0.35s ease-out, opacity 0.35s ease-out", transform: "scale(0.4)", opacity: "1" });
+          Object.assign(rip.style, { position: "fixed", left: `${x - 22}px`, top: `${y - 22}px`, width: "44px", height: "44px", borderRadius: "50%", background: "radial-gradient(circle, rgba(59,130,246,0.65) 0%, rgba(59,130,246,0) 70%)", boxShadow: "0 0 18px 6px rgba(59,130,246,0.55)", border: "2px solid rgba(96,165,250,0.9)", zIndex: "2147483646", pointerEvents: "none", transition: "transform 0.45s ease-out, opacity 0.45s ease-out", transform: "scale(0.35)", opacity: "1" });
           document.documentElement.appendChild(rip);
-          requestAnimationFrame(() => { rip.style.transform = "scale(1.6)"; rip.style.opacity = "0"; });
-          setTimeout(() => rip.remove(), 380);
+          requestAnimationFrame(() => { rip.style.transform = "scale(1.8)"; rip.style.opacity = "0"; });
+          setTimeout(() => rip.remove(), 480);
           return { x, y };
         };
         let el = selector ? document.querySelector(selector) : null;
