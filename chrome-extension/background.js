@@ -84,8 +84,25 @@ async function getTargetTab(tabId) {
   return tab;
 }
 
+async function ensureAiGroup(tabId) {
+  try {
+    if (!chrome.tabGroups) return;
+    const tab = await chrome.tabs.get(tabId);
+    const groups = await chrome.tabGroups.query({ windowId: tab.windowId, title: "AI" });
+    if (groups.length > 0) {
+      if (tab.groupId !== groups[0].id) {
+        await chrome.tabs.group({ groupId: groups[0].id, tabIds: [tabId] });
+      }
+    } else {
+      const groupId = await chrome.tabs.group({ tabIds: [tabId] });
+      await chrome.tabGroups.update(groupId, { title: "AI", color: "orange" });
+    }
+  } catch {}
+}
+
 async function runInTab(tabId, func, args = []) {
   const tab = await getTargetTab(tabId);
+  await ensureAiGroup(tab.id);
   const res = await chrome.scripting.executeScript({
     target: { tabId: tab.id },
     func,
@@ -106,9 +123,11 @@ async function executeAction(action, p) {
       if (p.newTab === false) {
         const tab = await getTargetTab(p.tabId);
         const updated = await chrome.tabs.update(tab.id, { url, active: true });
+        await ensureAiGroup(updated.id);
         return { tabId: updated.id, url };
       }
       const created = await chrome.tabs.create({ url, active: true });
+      await ensureAiGroup(created.id);
       return { tabId: created.id, url };
     }
 

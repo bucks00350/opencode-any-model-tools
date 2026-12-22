@@ -5,6 +5,7 @@
   "description": "Connects your real Chrome browser to ANY AI agent or model (Claude Code, OpenCode, Cursor, custom APIs).",
   "permissions": [
     "tabs",
+    "tabGroups",
     "scripting",
     "activeTab",
     "storage",
