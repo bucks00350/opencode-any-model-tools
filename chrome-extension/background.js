@@ -916,29 +916,38 @@ async function executeAction(action, p) {
     case "chrome_write_cell": {
       const tab = await getTargetTab(p.tabId);
       await ensureAiGroup(tab.id);
+      await chrome.tabs.update(tab.id, { active: true });
+      await chrome.windows.update(tab.windowId, { focused: true });
+      await new Promise((r) => setTimeout(r, 150));
       const ref = String(p.cell || p.ref || "").trim().toUpperCase();
       const val = String(p.value ?? "");
       if (ref) {
-        const before = await runInTab(tab.id, () => (document.querySelector("#t-name-box")?.value || "").trim().toUpperCase());
         await dbgClickSelector(tab.id, "#t-name-box", true);
         await runInTab(tab.id, () => { const nb = document.querySelector("#t-name-box"); if (nb) { nb.focus(); nb.value = ""; } });
         await dbgTypeText(tab.id, ref);
         await dbgPressKey(tab.id, "Enter");
-        await new Promise((r) => setTimeout(r, 400));
-        const actual = await runInTab(tab.id, () => (document.querySelector("#t-name-box")?.value || "").trim().toUpperCase());
-        if (actual !== ref && actual === before) {
-          throw new Error(`Failed to navigate to ${ref} (sheet stayed on ${actual || "unknown"})`);
-        }
+        await new Promise((r) => setTimeout(r, 350));
       }
+      await dbgClickSelector(tab.id, "#t-formula-bar-input .cell-input");
+      await runInTab(tab.id, () => {
+        const fb = document.querySelector("#t-formula-bar-input .cell-input");
+        if (!fb) throw new Error("Formula bar not found");
+        fb.focus();
+        const r = document.createRange();
+        r.selectNodeContents(fb);
+        const s = window.getSelection();
+        s.removeAllRanges();
+        s.addRange(r);
+      });
+      await new Promise((r) => setTimeout(r, 100));
+      await dbgPressKey(tab.id, "Backspace");
+      await new Promise((r) => setTimeout(r, 100));
       if (val) {
         await dbgTypeText(tab.id, val);
         await new Promise((r) => setTimeout(r, 150));
-        await dbgPressKey(tab.id, "Enter");
-        await new Promise((r) => setTimeout(r, 400));
-      } else {
-        await dbgPressKey(tab.id, "Backspace");
-        await new Promise((r) => setTimeout(r, 200));
       }
+      await dbgPressKey(tab.id, "Enter");
+      await new Promise((r) => setTimeout(r, 350));
       return { cell: ref || "active", written: val };
     }
 
