@@ -355,11 +355,20 @@ async function executeAction(action, p) {
               href: el.href || undefined,
               selector: cssPath(el),
             }));
+          const pageTextLower = (document.body?.innerText || "").toLowerCase();
+          const hasPwd = !!document.querySelector('input[type="password"]');
+          const loginRequired = hasPwd || /\b(sign in|log in|login to continue|create an account to apply)\b/.test(pageTextLower) && /\/(login|signin|auth|oauth)\b/i.test(location.href);
+          const captchaDetected = !!(
+            document.querySelector('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="turnstile"], .g-recaptcha, .h-captcha, #cf-turnstile') ||
+            /\b(verify you are human|i'm not a robot|security check|captcha|cloudflare)\b/.test(pageTextLower)
+          );
+          const twoFactorDetected = /\b(two-factor|2fa|verification code|enter the code|authenticator app|one-time password|otp)\b/.test(pageTextLower);
           return {
             isTop: window === window.top,
             title: document.title,
             url: location.href,
             ready: document.readyState === "complete",
+            blockers: { loginRequired, captchaDetected, twoFactorDetected },
             text: (document.body?.innerText || "").slice(0, maxLen || 6000),
             inputs,
             buttons,
@@ -372,10 +381,16 @@ async function executeAction(action, p) {
       const allInputs = valid.flatMap((f) => f.inputs || []).slice(0, 120);
       const allButtons = valid.flatMap((f) => f.buttons || []).slice(0, 100);
       const extraText = valid.filter((f) => !f.isTop && f.text).map((f) => f.text).join("\n").slice(0, 2000);
+      const blockers = {
+        loginRequired: valid.some((f) => f.blockers?.loginRequired),
+        captchaDetected: valid.some((f) => f.blockers?.captchaDetected),
+        twoFactorDetected: valid.some((f) => f.blockers?.twoFactorDetected),
+      };
       return {
         title: top.title || tab.title,
         url: top.url || tab.url,
         ready: !!top.ready,
+        blockers,
         text: extraText ? `${top.text || ""}\n\n[IFRAME]\n${extraText}` : (top.text || ""),
         inputs: allInputs,
         buttons: allButtons,
