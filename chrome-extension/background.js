@@ -943,7 +943,9 @@ async function executeAction(action, p) {
       await dbgPressKey(tab.id, "Backspace");
       await new Promise((r) => setTimeout(r, 100));
       if (val) {
-        await dbgTypeText(tab.id, val);
+        for (const ch of val) {
+          await dbgPressKey(tab.id, ch === " " ? "Space" : ch);
+        }
         await new Promise((r) => setTimeout(r, 150));
       }
       await dbgPressKey(tab.id, "Enter");
