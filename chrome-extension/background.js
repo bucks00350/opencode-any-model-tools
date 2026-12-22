@@ -166,14 +166,15 @@ async function dbgPressKey(tabId, combo) {
     nativeVirtualKeyCode: vk,
     modifiers,
   });
-  if (isPrintable || rawKey === "Enter") {
-    const txt = rawKey === "Enter" ? "\r" : key;
+  if (isPrintable) {
+    await dbgSend(tabId, "Input.insertText", { text: key });
+  } else if (rawKey === "Enter") {
     await dbgSend(tabId, "Input.dispatchKeyEvent", {
       type: "char",
       key,
       code,
-      text: txt,
-      unmodifiedText: txt,
+      text: "\r",
+      unmodifiedText: "\r",
       windowsVirtualKeyCode: vk,
       nativeVirtualKeyCode: vk,
       modifiers,
@@ -889,10 +890,13 @@ async function executeAction(action, p) {
         await dbgPressKey(tab.id, "Enter");
         await new Promise((r) => setTimeout(r, 350));
       }
-      await dbgClickSelector(tab.id, "#t-formula-bar-input .cell-input");
-      await dbgPressKey(tab.id, "Control+A");
+      // Cell is now selected in the grid — type directly into it and commit with Enter
       await dbgPressKey(tab.id, "Backspace");
-      if (val) await dbgTypeText(tab.id, val);
+      await new Promise((r) => setTimeout(r, 100));
+      if (val) {
+        await dbgTypeText(tab.id, val);
+        await new Promise((r) => setTimeout(r, 100));
+      }
       await dbgPressKey(tab.id, "Enter");
       await new Promise((r) => setTimeout(r, 350));
       return { cell: ref || "active", written: val };
