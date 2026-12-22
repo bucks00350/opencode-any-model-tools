@@ -140,12 +140,22 @@ async function executeAction(action, p) {
         };
         const getLabel = (el) => {
           if (el.getAttribute("aria-label")) return el.getAttribute("aria-label");
+          if (el.getAttribute("aria-labelledby")) {
+            const ids = el.getAttribute("aria-labelledby").split(/\s+/);
+            const txt = ids.map((id) => document.getElementById(id)?.innerText || "").join(" ").trim();
+            if (txt) return txt;
+          }
           if (el.id) {
             const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
             if (l) return l.innerText.trim();
           }
           const parentLabel = el.closest("label");
           if (parentLabel) return parentLabel.innerText.trim();
+          const gformItem = el.closest('[role="listitem"]');
+          if (gformItem) {
+            const heading = gformItem.querySelector('[role="heading"]');
+            if (heading) return heading.innerText.trim();
+          }
           return el.placeholder || el.name || "";
         };
         const inputs = [...document.querySelectorAll("input, textarea, select")]
@@ -159,7 +169,7 @@ async function executeAction(action, p) {
             value: el.type === "password" ? "***" : String(el.value || "").slice(0, 60),
             selector: cssPath(el),
           }));
-        const buttons = [...document.querySelectorAll("button, a, [role='button'], input[type='submit']")]
+        const buttons = [...document.querySelectorAll("button, a, [role='button'], [role='radio'], [role='checkbox'], input[type='submit']")]
           .filter((el) => el.offsetParent !== null && (el.innerText || el.value || el.getAttribute("aria-label")))
           .slice(0, 60)
           .map((el) => ({
@@ -205,12 +215,17 @@ async function executeAction(action, p) {
           const fields = [...document.querySelectorAll("input, textarea, select")].filter((e) => e.type !== "hidden");
           for (const el of fields) {
             let text = [el.getAttribute("aria-label"), el.placeholder, el.name, el.id].filter(Boolean).join(" ");
+            if (el.getAttribute("aria-labelledby")) {
+              text += " " + el.getAttribute("aria-labelledby").split(/\s+/).map((id) => document.getElementById(id)?.innerText || "").join(" ");
+            }
             if (el.id) {
               const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
               if (l) text += " " + l.innerText;
             }
             const pl = el.closest("label");
             if (pl) text += " " + pl.innerText;
+            const gf = el.closest('[role="listitem"]')?.querySelector('[role="heading"]');
+            if (gf) text += " " + gf.innerText;
             if (text.toLowerCase().includes(q)) return el;
           }
           return null;
@@ -263,12 +278,17 @@ async function executeAction(action, p) {
             const q = key.toLowerCase().trim();
             el = all.find((e) => {
               let t = [e.getAttribute("aria-label"), e.placeholder, e.name, e.id].filter(Boolean).join(" ");
+              if (e.getAttribute("aria-labelledby")) {
+                t += " " + e.getAttribute("aria-labelledby").split(/\s+/).map((id) => document.getElementById(id)?.innerText || "").join(" ");
+              }
               if (e.id) {
                 const l = document.querySelector(`label[for="${CSS.escape(e.id)}"]`);
                 if (l) t += " " + l.innerText;
               }
               const pl = e.closest("label");
               if (pl) t += " " + pl.innerText;
+              const gf = e.closest('[role="listitem"]')?.querySelector('[role="heading"]');
+              if (gf) t += " " + gf.innerText;
               return t.toLowerCase().includes(q);
             });
           }
