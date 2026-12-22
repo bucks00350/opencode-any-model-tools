@@ -98,7 +98,7 @@ const TOOLS = [
   },
   {
     name: "chrome_press_key",
-    description: "Press a keyboard key (e.g. 'Enter', 'Tab', 'Escape') on the active element.",
+    description: "Press a keyboard key or combo (e.g. 'Enter', 'Control+V', 'Control+Home', 'Shift+ArrowDown') on the active element.",
     inputSchema: {
       type: "object",
       properties: {
@@ -106,6 +106,48 @@ const TOOLS = [
         tabId: { type: "number" },
       },
       required: ["key"],
+    },
+  },
+  {
+    name: "chrome_clipboard_write",
+    description: "Write text directly to the system clipboard from Chrome.",
+    inputSchema: {
+      type: "object",
+      properties: { text: { type: "string" }, tabId: { type: "number" } },
+      required: ["text"],
+    },
+  },
+  {
+    name: "chrome_download",
+    description: "Download a file by URL using Chrome's download manager.",
+    inputSchema: {
+      type: "object",
+      properties: { url: { type: "string" }, filename: { type: "string" } },
+      required: ["url"],
+    },
+  },
+  {
+    name: "chrome_network_log",
+    description: "Get recent HTTP requests and status codes (great for confirming form POST submissions).",
+    inputSchema: {
+      type: "object",
+      properties: { tabId: { type: "number" }, limit: { type: "number" } },
+    },
+  },
+  {
+    name: "chrome_wait_network_idle",
+    description: "Wait until Chrome has no recent network activity (page finished loading/submitting).",
+    inputSchema: {
+      type: "object",
+      properties: { idleMs: { type: "number" }, timeoutMs: { type: "number" } },
+    },
+  },
+  {
+    name: "chrome_handle_dialogs",
+    description: "Auto-handle window.alert/confirm/prompt dialogs on the page so they don't block automation.",
+    inputSchema: {
+      type: "object",
+      properties: { accept: { type: "boolean" }, promptText: { type: "string" }, tabId: { type: "number" } },
     },
   },
   {

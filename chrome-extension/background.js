@@ -4,6 +4,20 @@ let polling = false;
 let paused = false;
 let groupTitle = "AI";
 let groupColor = "orange";
+const netLog = [];
+let lastNetActivity = Date.now();
+
+if (chrome.webRequest) {
+  chrome.webRequest.onCompleted.addListener(
+    (d) => {
+      if (d.url.startsWith("http://127.0.0.1:4142")) return;
+      lastNetActivity = Date.now();
+      netLog.unshift({ time: new Date().toLocaleTimeString(), method: d.method, status: d.statusCode, type: d.type, url: d.url.slice(0, 140), tabId: d.tabId });
+      if (netLog.length > 50) netLog.pop();
+    },
+    { urls: ["<all_urls>"] }
+  );
+}
 
 chrome.storage.local.get(["paused", "groupTitle", "groupColor"], (d) => {
   paused = !!d.paused;
@@ -510,13 +524,88 @@ async function executeAction(action, p) {
     }
 
     case "chrome_press_key": {
-      return await runInTab(p.tabId, (key) => {
+      return await runInTab(p.tabId, (combo) => {
+        const parts = String(combo || "Enter").split("+").map((s) => s.trim());
+        const key = parts.pop() || "Enter";
+        const mods = new Set(parts.map((m) => m.toLowerCase()));
+        const opts = {
+          key,
+          bubbles: true,
+          cancelable: true,
+          ctrlKey: mods.has("control") || mods.has("ctrl"),
+          shiftKey: mods.has("shift"),
+          altKey: mods.has("alt"),
+          metaKey: mods.has("meta") || mods.has("cmd") || mods.has("command"),
+        };
         const target = document.activeElement || document.body;
-        target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
-        target.dispatchEvent(new KeyboardEvent("keyup", { key, bubbles: true }));
-        if (key === "Enter" && target.form) target.form.requestSubmit();
-        return { pressed: key };
+        target.dispatchEvent(new KeyboardEvent("keydown", opts));
+        target.dispatchEvent(new KeyboardEvent("keyup", opts));
+        if (key === "Enter" && !opts.ctrlKey && !opts.shiftKey && target.form) target.form.requestSubmit();
+        return { pressed: combo };
       }, [p.key || "Enter"]);
+    }
+
+    case "chrome_clipboard_write": {
+      return await runInTab(p.tabId, async (text) => {
+        try {
+          await navigator.clipboard.writeText(String(text ?? ""));
+          return { copied: true, length: String(text ?? "").length };
+        } catch {
+          const ta = document.createElement("textarea");
+          ta.value = String(text ?? "");
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand("copy");
+          ta.remove();
+          return { copied: true, fallback: true, length: String(text ?? "").length };
+        }
+      }, [p.text ?? ""]);
+    }
+
+    case "chrome_download": {
+      if (!chrome.downloads) throw new Error("downloads permission unavailable");
+      const id = await chrome.downloads.download({
+        url: p.url,
+        filename: p.filename || undefined,
+        saveAs: false,
+      });
+      return { downloadId: id, url: p.url };
+    }
+
+    case "chrome_network_log": {
+      const limit = Number(p.limit) || 20;
+      const filtered = p.tabId ? netLog.filter((n) => n.tabId === p.tabId) : netLog;
+      return filtered.slice(0, limit);
+    }
+
+    case "chrome_wait_network_idle": {
+      const idleMs = Number(p.idleMs) || 800;
+      const end = Date.now() + (Number(p.timeoutMs) || 10000);
+      while (Date.now() < end) {
+        if (Date.now() - lastNetActivity >= idleMs) return { idle: true };
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      return { idle: false, timedOut: true };
+    }
+
+    case "chrome_handle_dialogs": {
+      const tab = await getTargetTab(p.tabId);
+      const accept = p.accept !== false;
+      const promptText = p.promptText || "";
+      await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        world: "MAIN",
+        func: (acc, ptxt) => {
+          window.__aiDialogs = window.__aiDialogs || [];
+          window.alert = (m) => { window.__aiDialogs.push({ type: "alert", message: String(m) }); };
+          window.confirm = (m) => { window.__aiDialogs.push({ type: "confirm", message: String(m), returned: acc }); return acc; };
+          window.prompt = (m) => { window.__aiDialogs.push({ type: "prompt", message: String(m), returned: ptxt }); return acc ? ptxt : null; };
+        },
+        args: [accept, promptText],
+      });
+      return { installed: true, accept };
     }
 
     case "chrome_wait_for": {

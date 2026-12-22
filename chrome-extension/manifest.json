@@ -9,7 +9,9 @@
     "scripting",
     "activeTab",
     "storage",
-    "alarms"
+    "alarms",
+    "downloads",
+    "webRequest"
   ],
   "host_permissions": [
     "<all_urls>",
