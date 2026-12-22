@@ -273,7 +273,7 @@ async function executeAction(action, p) {
     }
 
     case "chrome_open": {
-      const url = /^https?:\/\//i.test(p.url) ? p.url : "https://" + p.url;
+      const url = /^(https?|file|chrome):\/\//i.test(p.url) ? p.url : "https://" + p.url;
       if (p.newTab === false) {
         const tab = await getTargetTab(p.tabId);
         const updated = await chrome.tabs.update(tab.id, { url, active: true });
@@ -822,14 +822,22 @@ async function executeAction(action, p) {
 
     case "chrome_back": {
       const tab = await getTargetTab(p.tabId);
-      await chrome.tabs.goBack(tab.id);
-      return { ok: true, action: "back" };
+      try {
+        await chrome.tabs.goBack(tab.id);
+        return { ok: true, action: "back" };
+      } catch (e) {
+        return { ok: false, action: "back", reason: e.message || "No history to go back to" };
+      }
     }
 
     case "chrome_forward": {
       const tab = await getTargetTab(p.tabId);
-      await chrome.tabs.goForward(tab.id);
-      return { ok: true, action: "forward" };
+      try {
+        await chrome.tabs.goForward(tab.id);
+        return { ok: true, action: "forward" };
+      } catch (e) {
+        return { ok: false, action: "forward", reason: e.message || "No history to go forward to" };
+      }
     }
 
     case "chrome_reload": {
