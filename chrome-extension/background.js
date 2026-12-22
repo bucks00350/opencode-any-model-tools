@@ -413,8 +413,8 @@ async function executeAction(action, p) {
             const lbl = c.querySelector("#__ai_cursor_lbl__");
             if (lbl) lbl.textContent = "AI • Clicking";
           }
-          el.scrollIntoView({ behavior: "smooth", block: "center" });
-          await new Promise((r) => setTimeout(r, 150));
+          el.scrollIntoView({ behavior: "instant", block: "center" });
+          await new Promise((r) => setTimeout(r, 120));
           const rect = el.getBoundingClientRect();
           const x = Math.round(rect.left + rect.width / 2);
           const y = Math.round(rect.top + rect.height / 2);
@@ -430,12 +430,19 @@ async function executeAction(action, p) {
         let el = selector ? document.querySelector(selector) : null;
         if (!el && text) {
           const t = text.toLowerCase().trim();
-          const primary = [...document.querySelectorAll("button, a, [role='button'], [role='radio'], [role='checkbox'], input[type='submit']")];
-          const fallback = [...document.querySelectorAll("label, span, div")];
-          el = primary.find((e) => e.offsetParent !== null && (e.innerText || e.value || "").trim().toLowerCase() === t)
-            || primary.find((e) => e.offsetParent !== null && (e.innerText || e.value || "").trim().toLowerCase().includes(t))
-            || fallback.find((e) => e.offsetParent !== null && (e.innerText || e.value || "").trim().toLowerCase() === t)
-            || fallback.find((e) => e.offsetParent !== null && (e.innerText || e.value || "").trim().toLowerCase().includes(t));
+          const vis = (e) => e.offsetParent !== null;
+          const lbl = (e) => (e.innerText || e.value || e.getAttribute("aria-label") || "").trim().toLowerCase();
+          const btns = [...document.querySelectorAll("button, input[type='submit'], input[type='button'], [role='button']")].filter(vis);
+          const links = [...document.querySelectorAll("a, [role='radio'], [role='checkbox']")].filter(vis);
+          const fallback = [...document.querySelectorAll("label, span, div")].filter(vis);
+          el = btns.find((e) => lbl(e) === t)
+            || links.find((e) => lbl(e) === t)
+            || btns.find((e) => !e.closest("footer") && lbl(e).includes(t))
+            || links.find((e) => !e.closest("footer") && lbl(e).includes(t))
+            || btns.find((e) => lbl(e).includes(t))
+            || links.find((e) => lbl(e).includes(t))
+            || fallback.find((e) => lbl(e) === t)
+            || fallback.find((e) => lbl(e).includes(t));
         }
         if (!el) throw new Error(`Element not found (selector=${selector || ""}, text=${text || ""})`);
         const pos = await moveCursor(el);
