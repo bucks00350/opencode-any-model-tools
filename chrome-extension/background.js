@@ -195,7 +195,7 @@ async function executeAction(action, p) {
           if (!c) {
             c = document.createElement("div");
             c.id = "__ai_cursor__";
-            c.innerHTML = `<svg width="24" height="24" viewBox="0 0 24 24" fill="#2563eb" stroke="#fff" stroke-width="1.8"><path d="M4 2l16 9-7 2-3 8z"/></svg><span style="background:#2563eb;color:#fff;font:600 10px/1 system-ui;padding:2px 6px;border-radius:999px;margin-left:4px;box-shadow:0 2px 6px rgba(0,0,0,.3)">AI</span>`;
+            c.innerHTML = `<svg width="34" height="34" viewBox="0 0 24 24" fill="#2563eb" stroke="#fff" stroke-width="1.6" style="filter:drop-shadow(0 3px 6px rgba(0,0,0,.35))"><path d="M4 2l16 9-7 2-3 8z"/></svg><span style="background:#2563eb;color:#fff;font:700 11px/1 system-ui;padding:3px 7px;border-radius:999px;margin-left:2px;box-shadow:0 2px 6px rgba(0,0,0,.3)">AI</span>`;
             Object.assign(c.style, { position: "fixed", top: "0px", left: "0px", zIndex: "2147483647", pointerEvents: "none", display: "flex", alignItems: "center", transition: "transform 0.35s cubic-bezier(0.22,1,0.36,1)", transform: "translate(20px, 20px)" });
             document.documentElement.appendChild(c);
           }
@@ -215,12 +215,18 @@ async function executeAction(action, p) {
         let el = selector ? document.querySelector(selector) : null;
         if (!el && text) {
           const t = text.toLowerCase().trim();
-          const all = [...document.querySelectorAll("button, a, [role='button'], [role='radio'], [role='checkbox'], input[type='submit'], label, span, div")];
-          el = all.find((e) => e.offsetParent !== null && (e.innerText || e.value || "").trim().toLowerCase() === t)
-            || all.find((e) => e.offsetParent !== null && (e.innerText || e.value || "").trim().toLowerCase().includes(t));
+          const primary = [...document.querySelectorAll("button, a, [role='button'], [role='radio'], [role='checkbox'], input[type='submit']")];
+          const fallback = [...document.querySelectorAll("label, span, div")];
+          el = primary.find((e) => e.offsetParent !== null && (e.innerText || e.value || "").trim().toLowerCase() === t)
+            || primary.find((e) => e.offsetParent !== null && (e.innerText || e.value || "").trim().toLowerCase().includes(t))
+            || fallback.find((e) => e.offsetParent !== null && (e.innerText || e.value || "").trim().toLowerCase() === t)
+            || fallback.find((e) => e.offsetParent !== null && (e.innerText || e.value || "").trim().toLowerCase().includes(t));
         }
         if (!el) throw new Error(`Element not found (selector=${selector || ""}, text=${text || ""})`);
         await moveCursor(el);
+        const r = el.getBoundingClientRect();
+        const opts = { bubbles: true, cancelable: true, view: window, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
+        ["pointerdown", "mousedown", "pointerup", "mouseup", "click"].forEach((ev) => el.dispatchEvent(new MouseEvent(ev, opts)));
         el.click();
         return { clicked: (el.innerText || el.value || el.tagName).trim().slice(0, 80) };
       }, [p.selector || "", p.text || ""]);
@@ -233,7 +239,7 @@ async function executeAction(action, p) {
           if (!c) {
             c = document.createElement("div");
             c.id = "__ai_cursor__";
-            c.innerHTML = `<svg width="24" height="24" viewBox="0 0 24 24" fill="#2563eb" stroke="#fff" stroke-width="1.8"><path d="M4 2l16 9-7 2-3 8z"/></svg><span style="background:#2563eb;color:#fff;font:600 10px/1 system-ui;padding:2px 6px;border-radius:999px;margin-left:4px;box-shadow:0 2px 6px rgba(0,0,0,.3)">AI</span>`;
+            c.innerHTML = `<svg width="34" height="34" viewBox="0 0 24 24" fill="#2563eb" stroke="#fff" stroke-width="1.6" style="filter:drop-shadow(0 3px 6px rgba(0,0,0,.35))"><path d="M4 2l16 9-7 2-3 8z"/></svg><span style="background:#2563eb;color:#fff;font:700 11px/1 system-ui;padding:3px 7px;border-radius:999px;margin-left:2px;box-shadow:0 2px 6px rgba(0,0,0,.3)">AI</span>`;
             Object.assign(c.style, { position: "fixed", top: "0px", left: "0px", zIndex: "2147483647", pointerEvents: "none", display: "flex", alignItems: "center", transition: "transform 0.35s cubic-bezier(0.22,1,0.36,1)", transform: "translate(20px, 20px)" });
             document.documentElement.appendChild(c);
           }
@@ -269,6 +275,22 @@ async function executeAction(action, p) {
           }
           return null;
         };
+        const showKey = (label) => {
+          let hud = document.getElementById("__ai_key_hud__");
+          if (!hud) {
+            hud = document.createElement("div");
+            hud.id = "__ai_key_hud__";
+            Object.assign(hud.style, { position: "fixed", bottom: "24px", left: "50%", transform: "translateX(-50%)", zIndex: "2147483647", pointerEvents: "none", display: "flex", gap: "6px", alignItems: "center", background: "rgba(17,24,39,0.92)", padding: "8px 14px", borderRadius: "12px", boxShadow: "0 8px 24px rgba(0,0,0,0.4)", border: "1px solid rgba(255,255,255,0.15)", fontFamily: "system-ui, sans-serif", transition: "opacity 0.25s" });
+            document.documentElement.appendChild(hud);
+          }
+          hud.style.opacity = "1";
+          const k = (ch) => `<span style="display:inline-block;min-width:22px;text-align:center;padding:4px 7px;background:#374151;color:#f9fafb;border-radius:6px;border-bottom:2px solid #111827;font:600 12px/1 monospace;box-shadow:inset 0 1px 0 rgba(255,255,255,0.2)">${ch === " " ? "Space" : ch.replace(/</g, "&lt;")}</span>`;
+          hud.innerHTML = `<span style="color:#60a5fa;font-size:11px;font-weight:700;margin-right:4px">AI TYPING</span>` + [...label.slice(-8)].map(k).join("");
+        };
+        const hideKey = () => {
+          const hud = document.getElementById("__ai_key_hud__");
+          if (hud) { hud.style.opacity = "0"; setTimeout(() => hud.remove(), 300); }
+        };
         const setVal = async (el, val) => {
           await moveCursor(el);
           const prevOutline = el.style.outline;
@@ -277,14 +299,27 @@ async function executeAction(action, p) {
           if (el.tagName === "SELECT") {
             const opt = [...el.options].find((o) => o.text.toLowerCase().includes(val.toLowerCase()) || o.value.toLowerCase() === val.toLowerCase());
             if (opt) el.value = opt.value;
+            el.dispatchEvent(new Event("change", { bubbles: true }));
           } else {
             const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
             const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
-            if (setter) setter.call(el, val);
-            else el.value = val;
+            const setRaw = (v) => { if (setter) setter.call(el, v); else el.value = v; };
+            setRaw("");
+            el.dispatchEvent(new Event("input", { bubbles: true }));
+            const tokens = val.match(/\S+\s*/g) || [val];
+            let cur = "";
+            for (const tok of tokens) {
+              cur += tok;
+              showKey(tok.trim() || " ");
+              setRaw(cur);
+              el.dispatchEvent(new KeyboardEvent("keydown", { key: tok.slice(-1), bubbles: true }));
+              el.dispatchEvent(new Event("input", { bubbles: true }));
+              el.dispatchEvent(new KeyboardEvent("keyup", { key: tok.slice(-1), bubbles: true }));
+              await new Promise((r) => setTimeout(r, 75));
+            }
+            el.dispatchEvent(new Event("change", { bubbles: true }));
+            hideKey();
           }
-          el.dispatchEvent(new Event("input", { bubbles: true }));
-          el.dispatchEvent(new Event("change", { bubbles: true }));
           await new Promise((r) => setTimeout(r, 150));
           el.style.outline = prevOutline;
           el.blur();
@@ -303,7 +338,7 @@ async function executeAction(action, p) {
           if (!c) {
             c = document.createElement("div");
             c.id = "__ai_cursor__";
-            c.innerHTML = `<svg width="24" height="24" viewBox="0 0 24 24" fill="#2563eb" stroke="#fff" stroke-width="1.8"><path d="M4 2l16 9-7 2-3 8z"/></svg><span style="background:#2563eb;color:#fff;font:600 10px/1 system-ui;padding:2px 6px;border-radius:999px;margin-left:4px;box-shadow:0 2px 6px rgba(0,0,0,.3)">AI</span>`;
+            c.innerHTML = `<svg width="34" height="34" viewBox="0 0 24 24" fill="#2563eb" stroke="#fff" stroke-width="1.6" style="filter:drop-shadow(0 3px 6px rgba(0,0,0,.35))"><path d="M4 2l16 9-7 2-3 8z"/></svg><span style="background:#2563eb;color:#fff;font:700 11px/1 system-ui;padding:3px 7px;border-radius:999px;margin-left:2px;box-shadow:0 2px 6px rgba(0,0,0,.3)">AI</span>`;
             Object.assign(c.style, { position: "fixed", top: "0px", left: "0px", zIndex: "2147483647", pointerEvents: "none", display: "flex", alignItems: "center", transition: "transform 0.35s cubic-bezier(0.22,1,0.36,1)", transform: "translate(20px, 20px)" });
             document.documentElement.appendChild(c);
           }
@@ -317,6 +352,22 @@ async function executeAction(action, p) {
         };
         const results = {};
         const all = [...document.querySelectorAll("input, textarea, select")].filter((e) => e.type !== "hidden");
+        const showKey = (label) => {
+          let hud = document.getElementById("__ai_key_hud__");
+          if (!hud) {
+            hud = document.createElement("div");
+            hud.id = "__ai_key_hud__";
+            Object.assign(hud.style, { position: "fixed", bottom: "24px", left: "50%", transform: "translateX(-50%)", zIndex: "2147483647", pointerEvents: "none", display: "flex", gap: "6px", alignItems: "center", background: "rgba(17,24,39,0.92)", padding: "8px 14px", borderRadius: "12px", boxShadow: "0 8px 24px rgba(0,0,0,0.4)", border: "1px solid rgba(255,255,255,0.15)", fontFamily: "system-ui, sans-serif", transition: "opacity 0.25s" });
+            document.documentElement.appendChild(hud);
+          }
+          hud.style.opacity = "1";
+          const k = (ch) => `<span style="display:inline-block;min-width:22px;text-align:center;padding:4px 7px;background:#374151;color:#f9fafb;border-radius:6px;border-bottom:2px solid #111827;font:600 12px/1 monospace;box-shadow:inset 0 1px 0 rgba(255,255,255,0.2)">${ch === " " ? "Space" : ch.replace(/</g, "&lt;")}</span>`;
+          hud.innerHTML = `<span style="color:#60a5fa;font-size:11px;font-weight:700;margin-right:4px">AI TYPING</span>` + [...label.slice(-8)].map(k).join("");
+        };
+        const hideKey = () => {
+          const hud = document.getElementById("__ai_key_hud__");
+          if (hud) { hud.style.opacity = "0"; setTimeout(() => hud.remove(), 300); }
+        };
         const setVal = async (el, val) => {
           await moveCursor(el);
           const prevOutline = el.style.outline;
@@ -325,14 +376,27 @@ async function executeAction(action, p) {
           if (el.tagName === "SELECT") {
             const opt = [...el.options].find((o) => o.text.toLowerCase().includes(val.toLowerCase()) || o.value.toLowerCase() === val.toLowerCase());
             if (opt) el.value = opt.value;
+            el.dispatchEvent(new Event("change", { bubbles: true }));
           } else {
             const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
             const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
-            if (setter) setter.call(el, val);
-            else el.value = val;
+            const setRaw = (v) => { if (setter) setter.call(el, v); else el.value = v; };
+            setRaw("");
+            el.dispatchEvent(new Event("input", { bubbles: true }));
+            const tokens = val.match(/\S+\s*/g) || [val];
+            let cur = "";
+            for (const tok of tokens) {
+              cur += tok;
+              showKey(tok.trim() || " ");
+              setRaw(cur);
+              el.dispatchEvent(new KeyboardEvent("keydown", { key: tok.slice(-1), bubbles: true }));
+              el.dispatchEvent(new Event("input", { bubbles: true }));
+              el.dispatchEvent(new KeyboardEvent("keyup", { key: tok.slice(-1), bubbles: true }));
+              await new Promise((r) => setTimeout(r, 75));
+            }
+            el.dispatchEvent(new Event("change", { bubbles: true }));
+            hideKey();
           }
-          el.dispatchEvent(new Event("input", { bubbles: true }));
-          el.dispatchEvent(new Event("change", { bubbles: true }));
           await new Promise((r) => setTimeout(r, 150));
           el.style.outline = prevOutline;
         };
