@@ -155,24 +155,52 @@ async function dbgPressKey(tabId, combo) {
   if (modsSet.has("meta") || modsSet.has("cmd") || modsSet.has("command")) modifiers |= 4;
   if (modsSet.has("shift")) modifiers |= 8;
   const key = rawKey === "Space" ? " " : rawKey;
+  const code = KEY_CODES[rawKey] ? rawKey : (key.length === 1 && /[a-z]/i.test(key) ? "Key" + key.toUpperCase() : rawKey);
   const vk = KEY_CODES[rawKey] || (key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0);
   const isPrintable = key.length === 1 && !(modifiers & 2) && !(modifiers & 4) && !(modifiers & 1);
   await dbgSend(tabId, "Input.dispatchKeyEvent", {
-    type: isPrintable ? "keyDown" : "rawKeyDown",
+    type: "rawKeyDown",
     key,
-    text: isPrintable ? key : (rawKey === "Enter" ? "\r" : undefined),
-    unmodifiedText: isPrintable ? key : (rawKey === "Enter" ? "\r" : undefined),
+    code,
     windowsVirtualKeyCode: vk,
     nativeVirtualKeyCode: vk,
     modifiers,
   });
+  if (isPrintable || rawKey === "Enter") {
+    const txt = rawKey === "Enter" ? "\r" : key;
+    await dbgSend(tabId, "Input.dispatchKeyEvent", {
+      type: "char",
+      key,
+      code,
+      text: txt,
+      unmodifiedText: txt,
+      windowsVirtualKeyCode: vk,
+      nativeVirtualKeyCode: vk,
+      modifiers,
+    });
+  }
   await dbgSend(tabId, "Input.dispatchKeyEvent", {
     type: "keyUp",
     key,
+    code,
     windowsVirtualKeyCode: vk,
     nativeVirtualKeyCode: vk,
     modifiers,
   });
+}
+
+async function dbgClickSelector(tabId, selector) {
+  const pos = await runInTab(tabId, (sel) => {
+    const el = document.querySelector(sel);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+  }, [selector]);
+  if (!pos) throw new Error(`Element not found: ${selector}`);
+  await dbgSend(tabId, "Input.dispatchMouseEvent", { type: "mouseMoved", x: pos.x, y: pos.y });
+  await dbgSend(tabId, "Input.dispatchMouseEvent", { type: "mousePressed", x: pos.x, y: pos.y, button: "left", clickCount: 1 });
+  await dbgSend(tabId, "Input.dispatchMouseEvent", { type: "mouseReleased", x: pos.x, y: pos.y, button: "left", clickCount: 1 });
+  await new Promise((r) => setTimeout(r, 120));
 }
 
 async function dbgTypeText(tabId, text) {
@@ -834,15 +862,12 @@ async function executeAction(action, p) {
       await ensureAiGroup(tab.id);
       const ref = String(p.cell || p.ref || "").trim();
       if (ref) {
-        await runInTab(tab.id, () => {
-          const nb = document.querySelector("#t-name-box");
-          if (!nb) throw new Error("Google Sheets Name Box (#t-name-box) not found");
-          nb.focus();
-          nb.select();
-        });
+        await dbgClickSelector(tab.id, "#t-name-box");
+        await dbgPressKey(tab.id, "Control+A");
+        await dbgPressKey(tab.id, "Backspace");
         await dbgTypeText(tab.id, ref);
         await dbgPressKey(tab.id, "Enter");
-        await new Promise((r) => setTimeout(r, 300));
+        await new Promise((r) => setTimeout(r, 350));
       }
       return await runInTab(tab.id, () => {
         const nb = document.querySelector("#t-name-box");
@@ -857,26 +882,19 @@ async function executeAction(action, p) {
       const ref = String(p.cell || p.ref || "").trim();
       const val = String(p.value ?? "");
       if (ref) {
-        await runInTab(tab.id, () => {
-          const nb = document.querySelector("#t-name-box");
-          if (!nb) throw new Error("Google Sheets Name Box (#t-name-box) not found");
-          nb.focus();
-          nb.select();
-        });
+        await dbgClickSelector(tab.id, "#t-name-box");
+        await dbgPressKey(tab.id, "Control+A");
+        await dbgPressKey(tab.id, "Backspace");
         await dbgTypeText(tab.id, ref);
         await dbgPressKey(tab.id, "Enter");
-        await new Promise((r) => setTimeout(r, 300));
+        await new Promise((r) => setTimeout(r, 350));
       }
-      await runInTab(tab.id, () => {
-        const fb = document.querySelector("#t-formula-bar-input .cell-input") || document.querySelector('[aria-label="Formula bar"]');
-        if (!fb) throw new Error("Google Sheets Formula Bar not found");
-        fb.focus();
-      });
+      await dbgClickSelector(tab.id, "#t-formula-bar-input .cell-input");
       await dbgPressKey(tab.id, "Control+A");
       await dbgPressKey(tab.id, "Backspace");
       if (val) await dbgTypeText(tab.id, val);
       await dbgPressKey(tab.id, "Enter");
-      await new Promise((r) => setTimeout(r, 300));
+      await new Promise((r) => setTimeout(r, 350));
       return { cell: ref || "active", written: val };
     }
 
