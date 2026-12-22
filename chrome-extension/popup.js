@@ -1,0 +1,44 @@
+const badge = document.getElementById("badge");
+const toggleBtn = document.getElementById("toggleBtn");
+const logsEl = document.getElementById("logs");
+
+let paused = false;
+
+async function refresh() {
+  chrome.runtime.sendMessage({ type: "getState" }, async (state) => {
+    paused = !!state?.paused;
+    toggleBtn.textContent = paused ? "Resume AI Control" : "Pause AI Control";
+    toggleBtn.className = paused ? "" : "stop";
+
+    if (paused) {
+      badge.textContent = "Paused";
+      badge.className = "badge paused";
+      return;
+    }
+
+    try {
+      const res = await fetch("http://127.0.0.1:4142/status");
+      const data = await res.json();
+      badge.textContent = data.extensionConnected ? "Connected" : "Waiting...";
+      badge.className = data.extensionConnected ? "badge on" : "badge off";
+      if (data.logs && data.logs.length) {
+        logsEl.innerHTML = data.logs
+          .map((l) => `<div class="log">[${l.time}] <b>${l.action}</b> (${l.status})</div>`)
+          .join("");
+      } else {
+        logsEl.textContent = "Connected. Waiting for AI commands...";
+      }
+    } catch {
+      badge.textContent = "Bridge Offline";
+      badge.className = "badge off";
+      logsEl.textContent = "Start chrome-bridge (start-chrome-bridge.bat) on your PC.";
+    }
+  });
+}
+
+toggleBtn.addEventListener("click", () => {
+  chrome.runtime.sendMessage({ type: "setPaused", paused: !paused }, () => refresh());
+});
+
+refresh();
+setInterval(refresh, 2500);

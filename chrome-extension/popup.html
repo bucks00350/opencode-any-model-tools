@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <style>
+    body { width: 300px; margin: 0; padding: 14px; font-family: system-ui, sans-serif; background: #111827; color: #f9fafb; }
+    .row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    .title { font-weight: 700; font-size: 14px; }
+    .badge { padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+    .on { background: #16a34a; color: #fff; }
+    .off { background: #dc2626; color: #fff; }
+    .paused { background: #6b7280; color: #fff; }
+    button { width: 100%; padding: 8px; border: 0; border-radius: 6px; font-weight: 600; cursor: pointer; background: #2563eb; color: #fff; margin-bottom: 12px; }
+    button.stop { background: #dc2626; }
+    .sub { font-size: 11px; color: #9ca3af; margin-bottom: 6px; }
+    .logs { max-height: 180px; overflow-y: auto; background: #1f2937; border-radius: 6px; padding: 8px; font-size: 11px; font-family: monospace; }
+    .log { padding: 3px 0; border-bottom: 1px solid #374151; }
+    .log:last-child { border-bottom: 0; }
+  </style>
+</head>
+<body>
+  <div class="row">
+    <div class="title">Universal AI Chrome Bridge</div>
+    <span id="badge" class="badge off">Checking...</span>
+  </div>
+  <button id="toggleBtn">Pause AI Control</button>
+  <div class="sub">Bridge: 127.0.0.1:4142 (MCP + HTTP)</div>
+  <div class="sub">Recent AI Actions:</div>
+  <div id="logs" class="logs">No actions yet.</div>
+  <script src="popup.js"></script>
+</body>
+</html>
