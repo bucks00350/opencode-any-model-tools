@@ -518,9 +518,29 @@ async function executeAction(action, p) {
     }
 
     case "chrome_eval": {
-      return await runInTab(p.tabId, (code) => {
-        return eval(code);
-      }, [p.code || "null"]);
+      const tab = await getTargetTab(p.tabId);
+      await ensureAiGroup(tab.id);
+      const res = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        world: "MAIN",
+        func: async (code) => {
+          try {
+            const trimmed = String(code || "").trim();
+            const hasReturn = /\breturn\b/.test(trimmed);
+            const fn = new Function(hasReturn ? `return (async () => { ${trimmed} })()` : `return (async () => { return (${trimmed}); })()`);
+            const val = await fn();
+            return val === undefined ? null : val;
+          } catch (e) {
+            return { __evalError: e.message || String(e) };
+          }
+        },
+        args: [p.code || "null"],
+      });
+      const out = res?.[0]?.result;
+      if (out && typeof out === "object" && out.__evalError) {
+        throw new Error(out.__evalError);
+      }
+      return out;
     }
 
     default:
