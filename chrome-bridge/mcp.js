@@ -127,6 +127,19 @@ const TOOLS = [
     },
   },
   {
+    name: "chrome_upload",
+    description: "Upload a local file (e.g. CV/resume PDF) to a file input (<input type='file'>) using a CSS selector.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        filePath: { type: "string", description: "Absolute local path to the file (e.g. C:\\Users\\...\\resume.pdf)" },
+        selector: { type: "string", description: "CSS selector for file input (default input[type='file'])" },
+        tabId: { type: "number" },
+      },
+      required: ["filePath"],
+    },
+  },
+  {
     name: "chrome_network_log",
     description: "Get recent HTTP requests and status codes (great for confirming form POST submissions).",
     inputSchema: {

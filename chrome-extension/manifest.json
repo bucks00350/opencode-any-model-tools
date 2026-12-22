@@ -11,7 +11,8 @@
     "storage",
     "alarms",
     "downloads",
-    "webRequest"
+    "webRequest",
+    "debugger"
   ],
   "host_permissions": [
     "<all_urls>",

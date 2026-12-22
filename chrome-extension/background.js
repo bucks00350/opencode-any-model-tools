@@ -112,6 +112,68 @@ async function getTargetTab(tabId) {
   return tab;
 }
 
+const attachedTabs = new Set();
+chrome.debugger?.onDetach.addListener((src) => {
+  if (src?.tabId) attachedTabs.delete(src.tabId);
+});
+
+async function dbgAttach(tabId) {
+  if (!chrome.debugger) throw new Error("debugger permission unavailable");
+  if (!attachedTabs.has(tabId)) {
+    try {
+      await chrome.debugger.attach({ tabId }, "1.3");
+    } catch (e) {
+      if (!String(e.message || "").includes("Another debugger")) throw e;
+    }
+    attachedTabs.add(tabId);
+  }
+}
+
+async function dbgSend(tabId, method, params = {}) {
+  await dbgAttach(tabId);
+  return await chrome.debugger.sendCommand({ tabId }, method, params);
+}
+
+const KEY_CODES = {
+  Enter: 13, Tab: 9, Escape: 27, Backspace: 8, Delete: 46, Space: 32,
+  ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39,
+  Home: 36, End: 35, PageUp: 33, PageDown: 34,
+};
+
+async function dbgPressKey(tabId, combo) {
+  const parts = String(combo || "Enter").split("+").map((s) => s.trim());
+  const rawKey = parts.pop() || "Enter";
+  const modsSet = new Set(parts.map((m) => m.toLowerCase()));
+  let modifiers = 0;
+  if (modsSet.has("alt")) modifiers |= 1;
+  if (modsSet.has("control") || modsSet.has("ctrl")) modifiers |= 2;
+  if (modsSet.has("meta") || modsSet.has("cmd") || modsSet.has("command")) modifiers |= 4;
+  if (modsSet.has("shift")) modifiers |= 8;
+  const key = rawKey === "Space" ? " " : rawKey;
+  const vk = KEY_CODES[rawKey] || (key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0);
+  const isPrintable = key.length === 1 && !(modifiers & 2) && !(modifiers & 4) && !(modifiers & 1);
+  await dbgSend(tabId, "Input.dispatchKeyEvent", {
+    type: isPrintable ? "keyDown" : "rawKeyDown",
+    key,
+    text: isPrintable ? key : (rawKey === "Enter" ? "\r" : undefined),
+    unmodifiedText: isPrintable ? key : (rawKey === "Enter" ? "\r" : undefined),
+    windowsVirtualKeyCode: vk,
+    nativeVirtualKeyCode: vk,
+    modifiers,
+  });
+  await dbgSend(tabId, "Input.dispatchKeyEvent", {
+    type: "keyUp",
+    key,
+    windowsVirtualKeyCode: vk,
+    nativeVirtualKeyCode: vk,
+    modifiers,
+  });
+}
+
+async function dbgTypeText(tabId, text) {
+  await dbgSend(tabId, "Input.insertText", { text: String(text ?? "") });
+}
+
 async function ensureAiGroup(tabId) {
   try {
     if (!chrome.tabGroups) return;
@@ -516,7 +578,26 @@ async function executeAction(action, p) {
             await setVal(el, String(val));
             results[key] = "filled";
           } else {
-            results[key] = "not_found";
+            // Try Google Forms radio/checkbox inside matching [role="listitem"]
+            const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+            const q = norm(key);
+            const v = norm(val);
+            const items = [...document.querySelectorAll('[role="listitem"]')];
+            const item = items.find((it) => {
+              const h = it.querySelector('[role="heading"]');
+              return h && norm(h.innerText).includes(q);
+            });
+            const opt = item && [...item.querySelectorAll('[role="radio"], [role="checkbox"]')].find((o) => {
+              const lbl = norm(o.getAttribute("aria-label") || o.innerText || o.closest("label")?.innerText || "");
+              return lbl === v || lbl.includes(v);
+            });
+            if (opt) {
+              await moveCursor(opt);
+              opt.click();
+              results[key] = "selected";
+            } else {
+              results[key] = "not_found";
+            }
           }
         }
         return results;
@@ -524,25 +605,23 @@ async function executeAction(action, p) {
     }
 
     case "chrome_press_key": {
-      return await runInTab(p.tabId, (combo) => {
-        const parts = String(combo || "Enter").split("+").map((s) => s.trim());
-        const key = parts.pop() || "Enter";
-        const mods = new Set(parts.map((m) => m.toLowerCase()));
-        const opts = {
-          key,
-          bubbles: true,
-          cancelable: true,
-          ctrlKey: mods.has("control") || mods.has("ctrl"),
-          shiftKey: mods.has("shift"),
-          altKey: mods.has("alt"),
-          metaKey: mods.has("meta") || mods.has("cmd") || mods.has("command"),
-        };
-        const target = document.activeElement || document.body;
-        target.dispatchEvent(new KeyboardEvent("keydown", opts));
-        target.dispatchEvent(new KeyboardEvent("keyup", opts));
-        if (key === "Enter" && !opts.ctrlKey && !opts.shiftKey && target.form) target.form.requestSubmit();
-        return { pressed: combo };
-      }, [p.key || "Enter"]);
+      const tab = await getTargetTab(p.tabId);
+      await ensureAiGroup(tab.id);
+      await dbgPressKey(tab.id, p.key || "Enter");
+      return { pressed: p.key || "Enter" };
+    }
+
+    case "chrome_upload": {
+      const tab = await getTargetTab(p.tabId);
+      await ensureAiGroup(tab.id);
+      const files = Array.isArray(p.files) ? p.files : [p.filePath || p.file].filter(Boolean);
+      if (!files.length) throw new Error("Missing filePath or files");
+      const doc = await dbgSend(tab.id, "DOM.getDocument", { depth: -1, pierce: true });
+      const sel = p.selector || 'input[type="file"]';
+      const node = await dbgSend(tab.id, "DOM.querySelector", { nodeId: doc.root.nodeId, selector: sel });
+      if (!node || !node.nodeId) throw new Error(`File input not found: ${sel}`);
+      await dbgSend(tab.id, "DOM.setFileInputFiles", { nodeId: node.nodeId, files });
+      return { uploaded: files, selector: sel };
     }
 
     case "chrome_clipboard_write": {
@@ -708,68 +787,71 @@ async function executeAction(action, p) {
     }
 
     case "chrome_read_cell": {
-      return await runInTab(p.tabId, async (ref) => {
-        const nb = document.querySelector("#t-name-box");
-        if (!nb) throw new Error("Google Sheets Name Box (#t-name-box) not found on this tab");
-        if (ref) {
+      const tab = await getTargetTab(p.tabId);
+      await ensureAiGroup(tab.id);
+      const ref = String(p.cell || p.ref || "").trim();
+      if (ref) {
+        await runInTab(tab.id, () => {
+          const nb = document.querySelector("#t-name-box");
+          if (!nb) throw new Error("Google Sheets Name Box (#t-name-box) not found");
           nb.focus();
-          nb.value = ref;
-          nb.dispatchEvent(new Event("input", { bubbles: true }));
-          nb.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", keyCode: 13, which: 13, bubbles: true }));
-          await new Promise((r) => setTimeout(r, 250));
-        }
+          nb.select();
+        });
+        await dbgTypeText(tab.id, ref);
+        await dbgPressKey(tab.id, "Enter");
+        await new Promise((r) => setTimeout(r, 300));
+      }
+      return await runInTab(tab.id, () => {
+        const nb = document.querySelector("#t-name-box");
         const fb = document.querySelector("#t-formula-bar-input .cell-input") || document.querySelector('[aria-label="Formula bar"]');
-        return { cell: nb.value.trim(), value: fb ? fb.innerText.trim() : "" };
-      }, [p.cell || p.ref || ""]);
+        return { cell: nb ? nb.value.trim() : "", value: fb ? fb.innerText.trim() : "" };
+      });
     }
 
     case "chrome_write_cell": {
-      return await runInTab(p.tabId, async (ref, val) => {
-        const nb = document.querySelector("#t-name-box");
-        if (!nb) throw new Error("Google Sheets Name Box (#t-name-box) not found on this tab");
-        if (ref) {
+      const tab = await getTargetTab(p.tabId);
+      await ensureAiGroup(tab.id);
+      const ref = String(p.cell || p.ref || "").trim();
+      const val = String(p.value ?? "");
+      if (ref) {
+        await runInTab(tab.id, () => {
+          const nb = document.querySelector("#t-name-box");
+          if (!nb) throw new Error("Google Sheets Name Box (#t-name-box) not found");
           nb.focus();
-          nb.value = ref;
-          nb.dispatchEvent(new Event("input", { bubbles: true }));
-          nb.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", keyCode: 13, which: 13, bubbles: true }));
-          await new Promise((r) => setTimeout(r, 250));
-        }
+          nb.select();
+        });
+        await dbgTypeText(tab.id, ref);
+        await dbgPressKey(tab.id, "Enter");
+        await new Promise((r) => setTimeout(r, 300));
+      }
+      await runInTab(tab.id, () => {
         const fb = document.querySelector("#t-formula-bar-input .cell-input") || document.querySelector('[aria-label="Formula bar"]');
         if (!fb) throw new Error("Google Sheets Formula Bar not found");
         fb.focus();
-        fb.innerText = String(val ?? "");
-        fb.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: String(val ?? "") }));
-        await new Promise((r) => setTimeout(r, 120));
-        fb.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", keyCode: 13, which: 13, bubbles: true }));
-        await new Promise((r) => setTimeout(r, 200));
-        return { cell: nb.value.trim(), written: String(val ?? "") };
-      }, [p.cell || p.ref || "", p.value ?? ""]);
+      });
+      await dbgPressKey(tab.id, "Control+A");
+      await dbgPressKey(tab.id, "Backspace");
+      if (val) await dbgTypeText(tab.id, val);
+      await dbgPressKey(tab.id, "Enter");
+      await new Promise((r) => setTimeout(r, 300));
+      return { cell: ref || "active", written: val };
     }
 
     case "chrome_eval": {
       const tab = await getTargetTab(p.tabId);
       await ensureAiGroup(tab.id);
-      const res = await chrome.scripting.executeScript({
-        target: { tabId: tab.id },
-        world: "MAIN",
-        func: async (code) => {
-          try {
-            const trimmed = String(code || "").trim();
-            const hasReturn = /\breturn\b/.test(trimmed);
-            const fn = new Function(hasReturn ? `return (async () => { ${trimmed} })()` : `return (async () => { return (${trimmed}); })()`);
-            const val = await fn();
-            return val === undefined ? null : val;
-          } catch (e) {
-            return { __evalError: e.message || String(e) };
-          }
-        },
-        args: [p.code || "null"],
+      const trimmed = String(p.code || "null").trim();
+      const hasReturn = /\breturn\b/.test(trimmed);
+      const expr = hasReturn ? `(async () => { ${trimmed} })()` : `(async () => { return (${trimmed}); })()`;
+      const res = await dbgSend(tab.id, "Runtime.evaluate", {
+        expression: expr,
+        awaitPromise: true,
+        returnByValue: true,
       });
-      const out = res?.[0]?.result;
-      if (out && typeof out === "object" && out.__evalError) {
-        throw new Error(out.__evalError);
+      if (res.exceptionDetails) {
+        throw new Error(res.exceptionDetails.exception?.description || res.exceptionDetails.text || "Eval error");
       }
-      return out;
+      return res.result?.value ?? null;
     }
 
     default:
