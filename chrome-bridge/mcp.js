@@ -122,6 +122,52 @@ const TOOLS = [
     },
   },
   {
+    name: "chrome_wait_ready",
+    description: "Wait until a Chrome tab finishes loading (status === 'complete').",
+    inputSchema: {
+      type: "object",
+      properties: { tabId: { type: "number" }, timeoutMs: { type: "number" } },
+    },
+  },
+  {
+    name: "chrome_get_url",
+    description: "Get the current URL, title, and load status of a Chrome tab.",
+    inputSchema: {
+      type: "object",
+      properties: { tabId: { type: "number" } },
+    },
+  },
+  {
+    name: "chrome_get_selection",
+    description: "Google Sheets: get the currently selected cell reference (e.g. 'I5') and its value.",
+    inputSchema: {
+      type: "object",
+      properties: { tabId: { type: "number" } },
+    },
+  },
+  {
+    name: "chrome_read_cell",
+    description: "Google Sheets: read the value of a specific cell by reference (e.g. 'I5').",
+    inputSchema: {
+      type: "object",
+      properties: { cell: { type: "string", description: "Cell ref like 'I5'" }, tabId: { type: "number" } },
+      required: ["cell"],
+    },
+  },
+  {
+    name: "chrome_write_cell",
+    description: "Google Sheets: write a value directly into a specific cell by reference (e.g. 'I5').",
+    inputSchema: {
+      type: "object",
+      properties: {
+        cell: { type: "string", description: "Cell ref like 'I5'" },
+        value: { type: "string", description: "Text to write into the cell" },
+        tabId: { type: "number" },
+      },
+      required: ["cell", "value"],
+    },
+  },
+  {
     name: "chrome_eval",
     description: "Run JavaScript in the active tab and return the result.",
     inputSchema: {

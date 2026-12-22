@@ -244,6 +244,7 @@ async function executeAction(action, p) {
         return {
           title: document.title,
           url: location.href,
+          ready: document.readyState === "complete",
           text: (document.body?.innerText || "").slice(0, maxLen || 6000),
           inputs,
           buttons,
@@ -319,7 +320,8 @@ async function executeAction(action, p) {
             const direct = document.querySelector(sel);
             if (direct) return direct;
           }
-          const q = (lbl || sel || "").toLowerCase().trim();
+          const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+          const q = norm(lbl || sel || "");
           const fields = [...document.querySelectorAll("input, textarea, select")].filter((e) => e.type !== "hidden");
           for (const el of fields) {
             let text = [el.getAttribute("aria-label"), el.placeholder, el.name, el.id].filter(Boolean).join(" ");
@@ -334,7 +336,8 @@ async function executeAction(action, p) {
             if (pl) text += " " + pl.innerText;
             const gf = el.closest('[role="listitem"]')?.querySelector('[role="heading"]');
             if (gf) text += " " + gf.innerText;
-            if (text.toLowerCase().includes(q)) return el;
+            const nt = norm(text);
+            if (nt && (nt.includes(q) || q.includes(nt))) return el;
           }
           return null;
         };
@@ -378,7 +381,7 @@ async function executeAction(action, p) {
               el.dispatchEvent(new KeyboardEvent("keydown", { key: tok.slice(-1), bubbles: true }));
               el.dispatchEvent(new Event("input", { bubbles: true }));
               el.dispatchEvent(new KeyboardEvent("keyup", { key: tok.slice(-1), bubbles: true }));
-              await new Promise((r) => setTimeout(r, 75));
+              await new Promise((r) => setTimeout(r, 100 + Math.floor(Math.random() * 140)));
             }
             el.dispatchEvent(new Event("change", { bubbles: true }));
             hideKey();
@@ -455,7 +458,7 @@ async function executeAction(action, p) {
               el.dispatchEvent(new KeyboardEvent("keydown", { key: tok.slice(-1), bubbles: true }));
               el.dispatchEvent(new Event("input", { bubbles: true }));
               el.dispatchEvent(new KeyboardEvent("keyup", { key: tok.slice(-1), bubbles: true }));
-              await new Promise((r) => setTimeout(r, 75));
+              await new Promise((r) => setTimeout(r, 100 + Math.floor(Math.random() * 140)));
             }
             el.dispatchEvent(new Event("change", { bubbles: true }));
             hideKey();
@@ -467,7 +470,8 @@ async function executeAction(action, p) {
           let el = null;
           try { el = document.querySelector(key); } catch {}
           if (!el) {
-            const q = key.toLowerCase().trim();
+            const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+            const q = norm(key);
             el = all.find((e) => {
               let t = [e.getAttribute("aria-label"), e.placeholder, e.name, e.id].filter(Boolean).join(" ");
               if (e.getAttribute("aria-labelledby")) {
@@ -481,7 +485,8 @@ async function executeAction(action, p) {
               if (pl) t += " " + pl.innerText;
               const gf = e.closest('[role="listitem"]')?.querySelector('[role="heading"]');
               if (gf) t += " " + gf.innerText;
-              return t.toLowerCase().includes(q);
+              const nt = norm(t);
+              return nt && (nt.includes(q) || q.includes(nt));
             });
           }
           if (el) {
@@ -515,6 +520,69 @@ async function executeAction(action, p) {
         }
         return { found: false, timedOut: true };
       }, [p.text || "", p.selector || "", p.timeoutMs || 10000]);
+    }
+
+    case "chrome_wait_ready": {
+      const tab = await getTargetTab(p.tabId);
+      const end = Date.now() + (p.timeoutMs || 15000);
+      while (Date.now() < end) {
+        const t = await chrome.tabs.get(tab.id);
+        if (t.status === "complete") return { ready: true, url: t.url, title: t.title };
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      return { ready: false, timedOut: true };
+    }
+
+    case "chrome_get_url": {
+      const tab = await getTargetTab(p.tabId);
+      return { tabId: tab.id, url: tab.url, title: tab.title, status: tab.status };
+    }
+
+    case "chrome_get_selection": {
+      return await runInTab(p.tabId, () => {
+        const nb = document.querySelector("#t-name-box");
+        const fb = document.querySelector("#t-formula-bar-input .cell-input") || document.querySelector('[aria-label="Formula bar"]');
+        return { cell: nb ? nb.value.trim() : null, value: fb ? fb.innerText.trim() : null };
+      });
+    }
+
+    case "chrome_read_cell": {
+      return await runInTab(p.tabId, async (ref) => {
+        const nb = document.querySelector("#t-name-box");
+        if (!nb) throw new Error("Google Sheets Name Box (#t-name-box) not found on this tab");
+        if (ref) {
+          nb.focus();
+          nb.value = ref;
+          nb.dispatchEvent(new Event("input", { bubbles: true }));
+          nb.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", keyCode: 13, which: 13, bubbles: true }));
+          await new Promise((r) => setTimeout(r, 250));
+        }
+        const fb = document.querySelector("#t-formula-bar-input .cell-input") || document.querySelector('[aria-label="Formula bar"]');
+        return { cell: nb.value.trim(), value: fb ? fb.innerText.trim() : "" };
+      }, [p.cell || p.ref || ""]);
+    }
+
+    case "chrome_write_cell": {
+      return await runInTab(p.tabId, async (ref, val) => {
+        const nb = document.querySelector("#t-name-box");
+        if (!nb) throw new Error("Google Sheets Name Box (#t-name-box) not found on this tab");
+        if (ref) {
+          nb.focus();
+          nb.value = ref;
+          nb.dispatchEvent(new Event("input", { bubbles: true }));
+          nb.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", keyCode: 13, which: 13, bubbles: true }));
+          await new Promise((r) => setTimeout(r, 250));
+        }
+        const fb = document.querySelector("#t-formula-bar-input .cell-input") || document.querySelector('[aria-label="Formula bar"]');
+        if (!fb) throw new Error("Google Sheets Formula Bar not found");
+        fb.focus();
+        fb.innerText = String(val ?? "");
+        fb.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: String(val ?? "") }));
+        await new Promise((r) => setTimeout(r, 120));
+        fb.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", keyCode: 13, which: 13, bubbles: true }));
+        await new Promise((r) => setTimeout(r, 200));
+        return { cell: nb.value.trim(), written: String(val ?? "") };
+      }, [p.cell || p.ref || "", p.value ?? ""]);
     }
 
     case "chrome_eval": {
