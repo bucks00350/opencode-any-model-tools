@@ -138,6 +138,45 @@ const TOOLS = [
     },
   },
   {
+    name: "chrome_scroll",
+    description: "Smoothly scroll the page up, down, to top, or to bottom.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        direction: { type: "string", enum: ["down", "up", "top", "bottom"] },
+        amount: { type: "number", description: "Pixels to scroll (default 600)" },
+        tabId: { type: "number" },
+      },
+    },
+  },
+  {
+    name: "chrome_back",
+    description: "Navigate back in browser history.",
+    inputSchema: { type: "object", properties: { tabId: { type: "number" } } },
+  },
+  {
+    name: "chrome_forward",
+    description: "Navigate forward in browser history.",
+    inputSchema: { type: "object", properties: { tabId: { type: "number" } } },
+  },
+  {
+    name: "chrome_reload",
+    description: "Reload the current Chrome tab.",
+    inputSchema: { type: "object", properties: { tabId: { type: "number" } } },
+  },
+  {
+    name: "chrome_hover",
+    description: "Move the AI cursor over an element to trigger hover menus/dropdowns.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        selector: { type: "string" },
+        text: { type: "string" },
+        tabId: { type: "number" },
+      },
+    },
+  },
+  {
     name: "chrome_get_selection",
     description: "Google Sheets: get the currently selected cell reference (e.g. 'I5') and its value.",
     inputSchema: {

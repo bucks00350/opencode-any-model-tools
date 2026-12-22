@@ -259,9 +259,12 @@ async function executeAction(action, p) {
           if (!c) {
             c = document.createElement("div");
             c.id = "__ai_cursor__";
-            c.innerHTML = `<svg width="34" height="34" viewBox="0 0 24 24" fill="#2563eb" stroke="#fff" stroke-width="1.6" style="filter:drop-shadow(0 3px 6px rgba(0,0,0,.35))"><path d="M4 2l16 9-7 2-3 8z"/></svg><span style="background:#2563eb;color:#fff;font:700 11px/1 system-ui;padding:3px 7px;border-radius:999px;margin-left:2px;box-shadow:0 2px 6px rgba(0,0,0,.3)">AI</span>`;
+            c.innerHTML = `<svg width="34" height="34" viewBox="0 0 24 24" fill="#2563eb" stroke="#fff" stroke-width="1.6" style="filter:drop-shadow(0 3px 6px rgba(0,0,0,.35))"><path d="M4 2l16 9-7 2-3 8z"/></svg><span id="__ai_cursor_lbl__" style="background:#2563eb;color:#fff;font:700 11px/1 system-ui;padding:3px 7px;border-radius:999px;margin-left:2px;box-shadow:0 2px 6px rgba(0,0,0,.3)">AI • Clicking</span>`;
             Object.assign(c.style, { position: "fixed", top: "0px", left: "0px", zIndex: "2147483647", pointerEvents: "none", display: "flex", alignItems: "center", transition: "transform 0.35s cubic-bezier(0.22,1,0.36,1)", transform: "translate(20px, 20px)" });
             document.documentElement.appendChild(c);
+          } else {
+            const lbl = c.querySelector("#__ai_cursor_lbl__");
+            if (lbl) lbl.textContent = "AI • Clicking";
           }
           el.scrollIntoView({ behavior: "smooth", block: "center" });
           await new Promise((r) => setTimeout(r, 150));
@@ -303,9 +306,12 @@ async function executeAction(action, p) {
           if (!c) {
             c = document.createElement("div");
             c.id = "__ai_cursor__";
-            c.innerHTML = `<svg width="34" height="34" viewBox="0 0 24 24" fill="#2563eb" stroke="#fff" stroke-width="1.6" style="filter:drop-shadow(0 3px 6px rgba(0,0,0,.35))"><path d="M4 2l16 9-7 2-3 8z"/></svg><span style="background:#2563eb;color:#fff;font:700 11px/1 system-ui;padding:3px 7px;border-radius:999px;margin-left:2px;box-shadow:0 2px 6px rgba(0,0,0,.3)">AI</span>`;
+            c.innerHTML = `<svg width="34" height="34" viewBox="0 0 24 24" fill="#2563eb" stroke="#fff" stroke-width="1.6" style="filter:drop-shadow(0 3px 6px rgba(0,0,0,.35))"><path d="M4 2l16 9-7 2-3 8z"/></svg><span id="__ai_cursor_lbl__" style="background:#2563eb;color:#fff;font:700 11px/1 system-ui;padding:3px 7px;border-radius:999px;margin-left:2px;box-shadow:0 2px 6px rgba(0,0,0,.3)">AI • Clicking</span>`;
             Object.assign(c.style, { position: "fixed", top: "0px", left: "0px", zIndex: "2147483647", pointerEvents: "none", display: "flex", alignItems: "center", transition: "transform 0.35s cubic-bezier(0.22,1,0.36,1)", transform: "translate(20px, 20px)" });
             document.documentElement.appendChild(c);
+          } else {
+            const lbl = c.querySelector("#__ai_cursor_lbl__");
+            if (lbl) lbl.textContent = "AI • Clicking";
           }
           el.scrollIntoView({ behavior: "smooth", block: "center" });
           await new Promise((r) => setTimeout(r, 150));
@@ -404,9 +410,12 @@ async function executeAction(action, p) {
           if (!c) {
             c = document.createElement("div");
             c.id = "__ai_cursor__";
-            c.innerHTML = `<svg width="34" height="34" viewBox="0 0 24 24" fill="#2563eb" stroke="#fff" stroke-width="1.6" style="filter:drop-shadow(0 3px 6px rgba(0,0,0,.35))"><path d="M4 2l16 9-7 2-3 8z"/></svg><span style="background:#2563eb;color:#fff;font:700 11px/1 system-ui;padding:3px 7px;border-radius:999px;margin-left:2px;box-shadow:0 2px 6px rgba(0,0,0,.3)">AI</span>`;
+            c.innerHTML = `<svg width="34" height="34" viewBox="0 0 24 24" fill="#2563eb" stroke="#fff" stroke-width="1.6" style="filter:drop-shadow(0 3px 6px rgba(0,0,0,.35))"><path d="M4 2l16 9-7 2-3 8z"/></svg><span id="__ai_cursor_lbl__" style="background:#2563eb;color:#fff;font:700 11px/1 system-ui;padding:3px 7px;border-radius:999px;margin-left:2px;box-shadow:0 2px 6px rgba(0,0,0,.3)">AI • Clicking</span>`;
             Object.assign(c.style, { position: "fixed", top: "0px", left: "0px", zIndex: "2147483647", pointerEvents: "none", display: "flex", alignItems: "center", transition: "transform 0.35s cubic-bezier(0.22,1,0.36,1)", transform: "translate(20px, 20px)" });
             document.documentElement.appendChild(c);
+          } else {
+            const lbl = c.querySelector("#__ai_cursor_lbl__");
+            if (lbl) lbl.textContent = "AI • Clicking";
           }
           el.scrollIntoView({ behavior: "smooth", block: "center" });
           await new Promise((r) => setTimeout(r, 150));
@@ -536,6 +545,69 @@ async function executeAction(action, p) {
     case "chrome_get_url": {
       const tab = await getTargetTab(p.tabId);
       return { tabId: tab.id, url: tab.url, title: tab.title, status: tab.status };
+    }
+
+    case "chrome_scroll": {
+      return await runInTab(p.tabId, (dir, amount) => {
+        const px = Number(amount) || 600;
+        if (dir === "top") window.scrollTo({ top: 0, behavior: "smooth" });
+        else if (dir === "bottom") window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" });
+        else if (dir === "up") window.scrollBy({ top: -px, behavior: "smooth" });
+        else window.scrollBy({ top: px, behavior: "smooth" });
+        return { scrolled: dir || "down", scrollY: Math.round(window.scrollY), height: document.body.scrollHeight };
+      }, [p.direction || "down", p.amount || 600]);
+    }
+
+    case "chrome_back": {
+      const tab = await getTargetTab(p.tabId);
+      await chrome.tabs.goBack(tab.id);
+      return { ok: true, action: "back" };
+    }
+
+    case "chrome_forward": {
+      const tab = await getTargetTab(p.tabId);
+      await chrome.tabs.goForward(tab.id);
+      return { ok: true, action: "forward" };
+    }
+
+    case "chrome_reload": {
+      const tab = await getTargetTab(p.tabId);
+      await chrome.tabs.reload(tab.id);
+      return { ok: true, action: "reload" };
+    }
+
+    case "chrome_hover": {
+      return await runInTab(p.tabId, async (selector, text) => {
+        let el = selector ? document.querySelector(selector) : null;
+        if (!el && text) {
+          const t = text.toLowerCase().trim();
+          const all = [...document.querySelectorAll("button, a, [role='button'], [role='menuitem'], li, span, div")];
+          el = all.find((e) => e.offsetParent !== null && (e.innerText || "").trim().toLowerCase() === t)
+            || all.find((e) => e.offsetParent !== null && (e.innerText || "").trim().toLowerCase().includes(t));
+        }
+        if (!el) throw new Error(`Hover target not found (selector=${selector || ""}, text=${text || ""})`);
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        await new Promise((r) => setTimeout(r, 150));
+        const r = el.getBoundingClientRect();
+        const x = Math.round(r.left + r.width / 2);
+        const y = Math.round(r.top + r.height / 2);
+        let c = document.getElementById("__ai_cursor__");
+        if (!c) {
+          c = document.createElement("div");
+          c.id = "__ai_cursor__";
+          c.innerHTML = `<svg width="34" height="34" viewBox="0 0 24 24" fill="#2563eb" stroke="#fff" stroke-width="1.6" style="filter:drop-shadow(0 3px 6px rgba(0,0,0,.35))"><path d="M4 2l16 9-7 2-3 8z"/></svg><span id="__ai_cursor_lbl__" style="background:#2563eb;color:#fff;font:700 11px/1 system-ui;padding:3px 7px;border-radius:999px;margin-left:2px;box-shadow:0 2px 6px rgba(0,0,0,.3)">AI • Hovering</span>`;
+          Object.assign(c.style, { position: "fixed", top: "0px", left: "0px", zIndex: "2147483647", pointerEvents: "none", display: "flex", alignItems: "center", transition: "transform 0.35s cubic-bezier(0.22,1,0.36,1)", transform: "translate(20px, 20px)" });
+          document.documentElement.appendChild(c);
+        } else {
+          const lbl = c.querySelector("#__ai_cursor_lbl__");
+          if (lbl) lbl.textContent = "AI • Hovering";
+        }
+        c.style.transform = `translate(${x}px, ${y}px)`;
+        await new Promise((r) => setTimeout(r, 380));
+        const opts = { bubbles: true, cancelable: true, view: window, clientX: x, clientY: y };
+        ["pointerover", "mouseover", "pointerenter", "mouseenter", "mousemove"].forEach((ev) => el.dispatchEvent(new MouseEvent(ev, opts)));
+        return { hovered: (el.innerText || el.tagName).trim().slice(0, 80) };
+      }, [p.selector || "", p.text || ""]);
     }
 
     case "chrome_get_selection": {
