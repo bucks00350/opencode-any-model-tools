@@ -948,17 +948,22 @@ async function executeAction(action, p) {
         await dbgPressKey(tab.id, "Enter");
         await new Promise((r) => setTimeout(r, 350));
       }
-      await dbgClickSelector(tab.id, "#t-formula-bar-input .cell-input");
-      await runInTab(tab.id, () => {
-        const fb = document.querySelector("#t-formula-bar-input .cell-input");
-        if (!fb) throw new Error("Formula bar not found");
+      const editorSel = await runInTab(tab.id, () => {
+        if (document.querySelector("#waffle-rich-text-editor")?.offsetParent !== null) return "#waffle-rich-text-editor";
+        if (document.querySelector("#t-formula-bar-input .cell-input")) return "#t-formula-bar-input .cell-input";
+        return "#waffle-rich-text-editor";
+      });
+      await dbgClickSelector(tab.id, editorSel);
+      await runInTab(tab.id, (sel) => {
+        const fb = document.querySelector(sel);
+        if (!fb) throw new Error("Sheets editor not found");
         fb.focus();
         const r = document.createRange();
         r.selectNodeContents(fb);
         const s = window.getSelection();
         s.removeAllRanges();
         s.addRange(r);
-      });
+      }, [editorSel]);
       await new Promise((r) => setTimeout(r, 100));
       await dbgPressKey(tab.id, "Backspace");
       await new Promise((r) => setTimeout(r, 100));
