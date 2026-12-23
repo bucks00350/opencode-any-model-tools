@@ -167,6 +167,9 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+process.on("uncaughtException", (err) => console.error("[bridge] uncaughtException:", err.message));
+process.on("unhandledRejection", (err) => console.error("[bridge] unhandledRejection:", err?.message || err));
+
 server.listen(PORT, HOST, () => {
   console.log(`Universal Chrome Bridge listening on http://${HOST}:${PORT}`);
   console.log("Waiting for Chrome extension to connect...");
