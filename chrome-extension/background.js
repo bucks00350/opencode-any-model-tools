@@ -471,7 +471,7 @@ async function executeAction(action, p) {
 
     case "chrome_switch_tab": {
       const tab = await chrome.tabs.update(p.tabId, { active: true });
-      await chrome.windows.update(tab.windowId, { focused: true });
+      // Keep tab active inside its own window without stealing focus from other Chrome profiles/apps
       return { tabId: tab.id, title: tab.title, url: tab.url };
     }
 
@@ -1179,7 +1179,7 @@ async function executeAction(action, p) {
         const ref = String(p.cell || p.ref || "").trim().toUpperCase();
         if (!ref) throw new Error("Pass the cell to write, like I5.");
         await chrome.tabs.update(tab.id, { active: true });
-        await chrome.windows.update(tab.windowId, { focused: true });
+        // Keep tab active inside its own window without stealing focus from other Chrome profiles/apps
         await sleep(150);
         return await sheetWrite(tab.id, ref, cleanCell(p.value), p.gid, p.overwrite);
       });
