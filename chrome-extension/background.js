@@ -619,7 +619,11 @@ async function executeAction(action, p) {
         let el = selector ? document.querySelector(selector) : null;
         if (!el && text) {
           const t = text.toLowerCase().trim();
-          const vis = (e) => e.offsetParent !== null;
+          const vis = (e) => {
+            if (e.offsetParent === null) return false;
+            const r = e.getBoundingClientRect();
+            return r.width > 2 && r.height > 2;
+          };
           const lbl = (e) => (e.innerText || e.value || e.getAttribute("aria-label") || "").trim().toLowerCase();
           const btns = [...document.querySelectorAll("button, input[type='submit'], input[type='button'], [role='button']")].filter(vis);
           const links = [...document.querySelectorAll("a, [role='radio'], [role='checkbox']")].filter(vis);
@@ -635,7 +639,7 @@ async function executeAction(action, p) {
         }
         if (!el) throw new Error(`Element not found (selector=${selector || ""}, text=${text || ""})`);
         const pos = await moveCursor(el);
-        if (el.tagName === "INPUT" && (el.type === "checkbox" || el.type === "radio")) {
+        if ((el.tagName === "INPUT" && (el.type === "checkbox" || el.type === "radio")) || pos.y <= 2 || pos.x <= 2) {
           el.click();
           return { clicked: (el.innerText || el.value || el.tagName).trim().slice(0, 80), x: pos.x, y: pos.y, domClicked: true };
         }
