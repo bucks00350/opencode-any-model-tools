@@ -8,8 +8,8 @@ const http = require("http");
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.CHROME_BRIDGE_PORT || 4142);
 
-// Sheet actions and bulk form fills get more time.
-const SHEET_ACTIONS = new Set(["chrome_read_cell", "chrome_write_cell", "chrome_fill_form"]);
+// Sheet actions and form fills get more time.
+const SHEET_ACTIONS = new Set(["chrome_read_cell", "chrome_write_cell", "chrome_fill", "chrome_fill_form"]);
 
 let lastPollAt = 0;
 let pollWaiter = null; // { res, timer }
@@ -154,7 +154,8 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(400, corsHeaders());
         return res.end(JSON.stringify({ error: "Missing 'action'" }));
       }
-      const result = await dispatchToExtension(body.action, body.params || {}, SHEET_ACTIONS.has(body.action) ? 180000 : 30000);
+      const reqTimeout = Number(body.timeoutMs || body.params?.timeoutMs) || (SHEET_ACTIONS.has(body.action) ? 180000 : 30000);
+      const result = await dispatchToExtension(body.action, body.params || {}, reqTimeout);
       res.writeHead(200, corsHeaders());
       return res.end(JSON.stringify({ ok: true, result }));
     }

@@ -106,7 +106,9 @@ async function handleJob(job) {
 }
 
 async function getTargetTab(tabId) {
-  if (tabId) return await chrome.tabs.get(tabId);
+  if (tabId) {
+    try { return await chrome.tabs.get(tabId); } catch {}
+  }
   const [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
   const isWeb = (t) => t && /^https?:\/\//i.test(t.url || "");
   if (isWeb(active)) return active;
