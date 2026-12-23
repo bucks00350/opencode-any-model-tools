@@ -517,9 +517,9 @@ async function executeAction(action, p) {
               const heading = gformItem.querySelector('[role="heading"]');
               if (heading) return heading.innerText.trim();
             }
-            const fieldWrap = el.closest('[class*="field"], [class*="Field"], .form-group');
+            const fieldWrap = el.closest('[class*="field"], [class*="Field"], [class*="question"], .form-group, li');
             if (fieldWrap) {
-              const fl = fieldWrap.querySelector("label");
+              const fl = fieldWrap.querySelector('label, h3, h4, [class*="question-text"], [class*="label"]');
               if (fl && fl.innerText.trim()) return fl.innerText.trim();
             }
             return el.placeholder || el.name || "";
