@@ -32,14 +32,17 @@ function dispatchToExtension(action, params = {}, timeoutMs = 30000) {
       return reject(new Error("Chrome extension is not connected. Open Chrome and make sure the extension is enabled and not paused."));
     }
     const id = "cmd_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
+    const expiresAt = Date.now() + timeoutMs;
     const timer = setTimeout(() => {
       pending.delete(id);
+      const qi = queue.findIndex((j) => j.id === id);
+      if (qi >= 0) queue.splice(qi, 1);
       addLog(action, "timeout");
       reject(new Error(`Timed out waiting for Chrome extension (${action})`));
     }, timeoutMs);
 
     pending.set(id, { resolve, reject, timer, action });
-    const job = { id, action, params };
+    const job = { id, action, params, expiresAt };
 
     if (pollWaiter) {
       const w = pollWaiter;

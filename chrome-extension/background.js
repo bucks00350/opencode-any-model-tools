@@ -84,6 +84,7 @@ async function startPolling() {
 }
 
 async function handleJob(job) {
+  if (job.expiresAt && Date.now() > job.expiresAt) return;
   const glowActions = new Set(["chrome_click", "chrome_fill", "chrome_fill_form"]);
   const showGlow = glowActions.has(job.action);
   if (showGlow) await setPageGlow(job.params?.tabId, true);
@@ -455,9 +456,13 @@ async function executeAction(action, p) {
       const url = /^(https?|file|chrome):\/\//i.test(p.url) ? p.url : "https://" + p.url;
       if (p.newTab === false) {
         const tab = await getTargetTab(p.tabId);
-        const updated = await chrome.tabs.update(tab.id, { url, active: true });
-        await ensureAiGroup(updated.id);
-        return { tabId: updated.id, url };
+        if (/^https?:\/\//i.test(tab.url || "") && /^https?:\/\//i.test(url)) {
+          await runInTab(tab.id, (u) => { window.location.href = u; }, [url]);
+        } else {
+          await chrome.tabs.update(tab.id, { url, active: true });
+        }
+        await ensureAiGroup(tab.id);
+        return { tabId: tab.id, url };
       }
       const created = await chrome.tabs.create({ url, active: true });
       await ensureAiGroup(created.id);
