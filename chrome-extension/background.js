@@ -642,7 +642,7 @@ async function executeAction(action, p) {
     }
 
     case "chrome_fill": {
-      return await runInTab(p.tabId, async (selector, label, value) => {
+      return await runInTab(p.tabId, async (selector, label, value, fastMode) => {
         const moveCursor = async (el) => {
           let c = document.getElementById("__ai_cursor__");
           if (!c) {
@@ -739,16 +739,21 @@ async function executeAction(action, p) {
             setRaw("");
             el.dispatchEvent(new Event("input", { bubbles: true }));
             const tokens = val.match(/\S+\s*/g) || [val];
-            const delay = val.length > 80 ? 35 : 90;
-            let cur = "";
-            for (const tok of tokens) {
-              cur += tok;
-              showKey(tok.trim() || " ");
-              setRaw(cur);
-              el.dispatchEvent(new KeyboardEvent("keydown", { key: tok.slice(-1), bubbles: true }));
+            if (fastMode) {
+              setRaw(val);
               el.dispatchEvent(new Event("input", { bubbles: true }));
-              el.dispatchEvent(new KeyboardEvent("keyup", { key: tok.slice(-1), bubbles: true }));
-              await new Promise((r) => setTimeout(r, delay + Math.floor(Math.random() * 40)));
+            } else {
+              const delay = val.length > 80 ? 35 : 90;
+              let cur = "";
+              for (const tok of tokens) {
+                cur += tok;
+                showKey(tok.trim() || " ");
+                setRaw(cur);
+                el.dispatchEvent(new KeyboardEvent("keydown", { key: tok.slice(-1), bubbles: true }));
+                el.dispatchEvent(new Event("input", { bubbles: true }));
+                el.dispatchEvent(new KeyboardEvent("keyup", { key: tok.slice(-1), bubbles: true }));
+                await new Promise((r) => setTimeout(r, delay + Math.floor(Math.random() * 40)));
+              }
             }
             el.dispatchEvent(new Event("change", { bubbles: true }));
             hideKey();
@@ -769,7 +774,7 @@ async function executeAction(action, p) {
         if (!found) throw new Error(`Field not found (selector=${selector || ""}, label=${label || ""})`);
         await setVal(found.el, String(value));
         return { filled: label || selector, matchedLabel: found.matchedLabel, tag: found.el.tagName.toLowerCase(), valueNow: found.el.value };
-      }, [p.selector || "", p.label || "", p.value ?? ""]);
+      }, [p.selector || "", p.label || "", p.value ?? "", !!p.fast]);
     }
 
     case "chrome_fill_form": {

@@ -19,7 +19,7 @@ const logs = [];       // recent actions for popup UI
 
 function addLog(action, status, detail = "") {
   logs.unshift({ time: new Date().toLocaleTimeString(), action, status, detail: String(detail).slice(0, 120) });
-  if (logs.length > 30) logs.pop();
+  if (logs.length > 200) logs.pop();
 }
 
 function isConnected() {
