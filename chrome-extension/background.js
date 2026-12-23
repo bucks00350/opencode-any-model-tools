@@ -517,6 +517,11 @@ async function executeAction(action, p) {
               const heading = gformItem.querySelector('[role="heading"]');
               if (heading) return heading.innerText.trim();
             }
+            const fieldWrap = el.closest('[class*="field"], [class*="Field"], .form-group');
+            if (fieldWrap) {
+              const fl = fieldWrap.querySelector("label");
+              if (fl && fl.innerText.trim()) return fl.innerText.trim();
+            }
             return el.placeholder || el.name || "";
           };
           const inputs = [...document.querySelectorAll("input, textarea, select")]
@@ -758,7 +763,10 @@ async function executeAction(action, p) {
               || opts.find((o) => (o.innerText || "").trim().toLowerCase().includes(vLow));
             if (pick) pick.click();
           } else {
-            const isCombo = el.getAttribute("role") === "combobox" || el.getAttribute("aria-autocomplete") || el.getAttribute("aria-haspopup") === "listbox";
+            const isCombo = el.getAttribute("role") === "combobox"
+              || el.getAttribute("aria-autocomplete")
+              || el.getAttribute("aria-haspopup") === "listbox"
+              || /autocomplete|combobox/i.test(String(el.className || ""));
             if (isCombo) { el.click(); await new Promise((r) => setTimeout(r, 200)); }
             const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
             const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
