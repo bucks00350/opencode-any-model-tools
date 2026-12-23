@@ -675,7 +675,7 @@ async function executeAction(action, p) {
           }
           const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
           const q = norm(lbl || sel || "");
-          const fields = [...document.querySelectorAll("input, textarea, select")].filter((e) => e.type !== "hidden");
+          const fields = [...document.querySelectorAll("input, textarea, select, [contenteditable='true'], [role='combobox'], [aria-haspopup='listbox']")].filter((e) => e.type !== "hidden" && e.offsetParent !== null);
           for (const el of fields) {
             let text = [el.getAttribute("aria-label"), el.placeholder, el.name, el.id].filter(Boolean).join(" ");
             if (el.getAttribute("aria-labelledby")) {
@@ -735,6 +735,28 @@ async function executeAction(action, p) {
             const opt = [...el.options].find((o) => o.text.toLowerCase().includes(val.toLowerCase()) || o.value.toLowerCase() === val.toLowerCase());
             if (opt) el.value = opt.value;
             el.dispatchEvent(new Event("change", { bubbles: true }));
+          } else if (el.type === "checkbox" || el.type === "radio") {
+            const want = !/^(false|no|0|off|unchecked)$/i.test(val.trim());
+            if (el.checked !== want) el.click();
+          } else if (el.getAttribute("contenteditable") === "true") {
+            el.innerText = val;
+            el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: val }));
+            el.dispatchEvent(new Event("change", { bubbles: true }));
+          } else if (["date", "datetime-local", "time", "month", "week", "range", "color"].includes(el.type)) {
+            const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+            if (setter) setter.call(el, val);
+            else el.value = val;
+            el.dispatchEvent(new Event("input", { bubbles: true }));
+            el.dispatchEvent(new Event("change", { bubbles: true }));
+          } else if (el.tagName !== "INPUT" && el.tagName !== "TEXTAREA") {
+            // Custom dropdown button (e.g. button[aria-haspopup="listbox"] / div[role="combobox"])
+            el.click();
+            await new Promise((r) => setTimeout(r, 350));
+            const vLow = val.toLowerCase().trim();
+            const opts = [...document.querySelectorAll('[role="option"], [role="listbox"] li, [class*="option"]')].filter((o) => o.offsetParent !== null);
+            const pick = opts.find((o) => (o.innerText || "").trim().toLowerCase() === vLow)
+              || opts.find((o) => (o.innerText || "").trim().toLowerCase().includes(vLow));
+            if (pick) pick.click();
           } else {
             const isCombo = el.getAttribute("role") === "combobox" || el.getAttribute("aria-autocomplete") || el.getAttribute("aria-haspopup") === "listbox";
             if (isCombo) { el.click(); await new Promise((r) => setTimeout(r, 200)); }
@@ -835,6 +857,28 @@ async function executeAction(action, p) {
             const opt = [...el.options].find((o) => o.text.toLowerCase().includes(val.toLowerCase()) || o.value.toLowerCase() === val.toLowerCase());
             if (opt) el.value = opt.value;
             el.dispatchEvent(new Event("change", { bubbles: true }));
+          } else if (el.type === "checkbox" || el.type === "radio") {
+            const want = !/^(false|no|0|off|unchecked)$/i.test(val.trim());
+            if (el.checked !== want) el.click();
+          } else if (el.getAttribute("contenteditable") === "true") {
+            el.innerText = val;
+            el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: val }));
+            el.dispatchEvent(new Event("change", { bubbles: true }));
+          } else if (["date", "datetime-local", "time", "month", "week", "range", "color"].includes(el.type)) {
+            const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+            if (setter) setter.call(el, val);
+            else el.value = val;
+            el.dispatchEvent(new Event("input", { bubbles: true }));
+            el.dispatchEvent(new Event("change", { bubbles: true }));
+          } else if (el.tagName !== "INPUT" && el.tagName !== "TEXTAREA") {
+            // Custom dropdown button (e.g. button[aria-haspopup="listbox"] / div[role="combobox"])
+            el.click();
+            await new Promise((r) => setTimeout(r, 350));
+            const vLow = val.toLowerCase().trim();
+            const opts = [...document.querySelectorAll('[role="option"], [role="listbox"] li, [class*="option"]')].filter((o) => o.offsetParent !== null);
+            const pick = opts.find((o) => (o.innerText || "").trim().toLowerCase() === vLow)
+              || opts.find((o) => (o.innerText || "").trim().toLowerCase().includes(vLow));
+            if (pick) pick.click();
           } else {
             const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
             const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
