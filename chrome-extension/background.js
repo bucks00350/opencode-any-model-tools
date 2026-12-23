@@ -524,7 +524,14 @@ async function executeAction(action, p) {
             }
             return el.placeholder || el.name || "";
           };
-          const inputs = [...document.querySelectorAll("input, textarea, select")]
+          const queryAllDeep = (sel, root = document) => {
+            const out = [...root.querySelectorAll(sel)];
+            for (const el of root.querySelectorAll("*")) {
+              if (el.shadowRoot) out.push(...queryAllDeep(sel, el.shadowRoot));
+            }
+            return out;
+          };
+          const inputs = queryAllDeep("input, textarea, select")
             .filter((el) => el.type !== "hidden" && el.offsetParent !== null)
             .slice(0, 80)
             .map((el) => ({
@@ -535,7 +542,7 @@ async function executeAction(action, p) {
               value: el.type === "password" ? "***" : String(el.value || "").slice(0, 60),
               selector: cssPath(el),
             }));
-          const buttons = [...document.querySelectorAll("button, a, [role='button'], [role='radio'], [role='checkbox'], input[type='submit']")]
+          const buttons = queryAllDeep("button, a, [role='button'], [role='radio'], [role='checkbox'], input[type='submit']")
             .filter((el) => el.offsetParent !== null && (el.innerText || el.value || el.getAttribute("aria-label")))
             .slice(0, 60)
             .map((el) => ({
@@ -552,12 +559,14 @@ async function executeAction(action, p) {
             /\b(verify you are human|i'm not a robot|security check|captcha|cloudflare)\b/.test(pageTextLower)
           );
           const twoFactorDetected = /\b(two-factor|2fa|verification code|enter the code|authenticator app|one-time password|otp)\b/.test(pageTextLower);
+          const recaptchaEl = document.querySelector("#g-recaptcha-response");
+          const captchaNotReady = !!(recaptchaEl && !recaptchaEl.value);
           return {
             isTop: window === window.top,
             title: document.title,
             url: location.href,
             ready: document.readyState === "complete",
-            blockers: { loginRequired, captchaDetected, twoFactorDetected },
+            blockers: { loginRequired, captchaDetected, captchaNotReady, twoFactorDetected },
             text: (document.body?.innerText || "").slice(0, maxLen || 6000),
             inputs,
             buttons,
@@ -573,6 +582,7 @@ async function executeAction(action, p) {
       const blockers = {
         loginRequired: valid.some((f) => f.blockers?.loginRequired),
         captchaDetected: valid.some((f) => f.blockers?.captchaDetected),
+        captchaNotReady: valid.some((f) => f.blockers?.captchaNotReady),
         twoFactorDetected: valid.some((f) => f.blockers?.twoFactorDetected),
       };
       return {
@@ -616,7 +626,14 @@ async function executeAction(action, p) {
           setTimeout(() => rip.remove(), 480);
           return { x, y };
         };
-        let el = selector ? document.querySelector(selector) : null;
+        const queryAllDeep = (sel, root = document) => {
+          const out = [...root.querySelectorAll(sel)];
+          for (const el of root.querySelectorAll("*")) {
+            if (el.shadowRoot) out.push(...queryAllDeep(sel, el.shadowRoot));
+          }
+          return out;
+        };
+        let el = selector ? (document.querySelector(selector) || queryAllDeep(selector)[0]) : null;
         if (!el && text) {
           const t = text.toLowerCase().trim();
           const vis = (e) => {
@@ -625,9 +642,9 @@ async function executeAction(action, p) {
             return r.width > 2 && r.height > 2;
           };
           const lbl = (e) => (e.innerText || e.value || e.getAttribute("aria-label") || "").trim().toLowerCase();
-          const btns = [...document.querySelectorAll("button, input[type='submit'], input[type='button'], [role='button']")].filter(vis);
-          const links = [...document.querySelectorAll("a, [role='radio'], [role='checkbox']")].filter(vis);
-          const fallback = [...document.querySelectorAll("label, span, div")].filter(vis);
+          const btns = queryAllDeep("button, input[type='submit'], input[type='button'], [role='button']").filter(vis);
+          const links = queryAllDeep("a, [role='radio'], [role='checkbox']").filter(vis);
+          const fallback = queryAllDeep("label, span, div").filter(vis);
           el = btns.find((e) => lbl(e) === t)
             || links.find((e) => lbl(e) === t)
             || btns.find((e) => !e.closest("footer") && lbl(e).includes(t))
@@ -677,14 +694,21 @@ async function executeAction(action, p) {
           c.style.transform = `translate(${x}px, ${y}px)`;
           await new Promise((r) => setTimeout(r, 380));
         };
+        const queryAllDeep = (sel, root = document) => {
+          const out = [...root.querySelectorAll(sel)];
+          for (const el of root.querySelectorAll("*")) {
+            if (el.shadowRoot) out.push(...queryAllDeep(sel, el.shadowRoot));
+          }
+          return out;
+        };
         const findField = (sel, lbl) => {
           if (sel) {
-            const direct = document.querySelector(sel);
+            const direct = document.querySelector(sel) || queryAllDeep(sel)[0];
             if (direct) return { el: direct, matchedLabel: sel };
           }
           const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
           const q = norm(lbl || sel || "");
-          const fields = [...document.querySelectorAll("input, textarea, select, [contenteditable='true'], [role='combobox'], [aria-haspopup='listbox']")].filter((e) => e.type !== "hidden" && e.offsetParent !== null);
+          const fields = queryAllDeep("input, textarea, select, [contenteditable='true'], [role='combobox'], [aria-haspopup='listbox']").filter((e) => e.type !== "hidden" && e.offsetParent !== null);
           for (const el of fields) {
             let text = [el.getAttribute("aria-label"), el.placeholder, el.name, el.id].filter(Boolean).join(" ");
             if (el.getAttribute("aria-labelledby")) {
