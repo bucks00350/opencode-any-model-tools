@@ -8,6 +8,9 @@ const http = require("http");
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.CHROME_BRIDGE_PORT || 4142);
 
+// Sheet actions and bulk form fills get more time.
+const SHEET_ACTIONS = new Set(["chrome_read_cell", "chrome_write_cell", "chrome_fill_form"]);
+
 let lastPollAt = 0;
 let pollWaiter = null; // { res, timer }
 const queue = [];      // [{ id, action, params }]
@@ -53,10 +56,18 @@ function dispatchToExtension(action, params = {}, timeoutMs = 30000) {
 function corsHeaders() {
   return {
     "Content-Type": "application/json",
-    "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type",
   };
+}
+
+// Only local programs and Chrome extensions may use the bridge. Websites always send an
+// Origin header on POST, and cannot add X-Chrome-Bridge without a CORS preflight (refused here).
+function isAllowed(req) {
+  const host = String(req.headers.host || "").toLowerCase();
+  if (host !== `127.0.0.1:${PORT}` && host !== `localhost:${PORT}`) return false; // DNS rebinding
+  const origin = req.headers.origin;
+  if (origin && !origin.startsWith("chrome-extension://")) return false;
+  if ((req.url === "/poll" || req.url === "/result") && req.headers["x-chrome-bridge"] !== "1") return false;
+  return true;
 }
 
 function readBody(req) {
@@ -69,9 +80,9 @@ function readBody(req) {
 }
 
 const server = http.createServer(async (req, res) => {
-  if (req.method === "OPTIONS") {
-    res.writeHead(204, corsHeaders());
-    return res.end();
+  if (req.method === "OPTIONS" || !isAllowed(req)) {
+    res.writeHead(403, corsHeaders());
+    return res.end(JSON.stringify({ ok: false, error: "Blocked: only local programs and the Chrome extension can use this bridge." }));
   }
 
   try {
@@ -143,7 +154,7 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(400, corsHeaders());
         return res.end(JSON.stringify({ error: "Missing 'action'" }));
       }
-      const result = await dispatchToExtension(body.action, body.params || {});
+      const result = await dispatchToExtension(body.action, body.params || {}, SHEET_ACTIONS.has(body.action) ? 180000 : 30000);
       res.writeHead(200, corsHeaders());
       return res.end(JSON.stringify({ ok: true, result }));
     }

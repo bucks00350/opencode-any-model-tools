@@ -68,7 +68,7 @@ async function startPolling() {
   polling = true;
   while (!paused) {
     try {
-      const res = await fetch(`${BRIDGE_URL}/poll`, { cache: "no-store" });
+      const res = await fetch(`${BRIDGE_URL}/poll`, { cache: "no-store", headers: { "X-Chrome-Bridge": "1" } });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       updateBadge(true);
       const job = await res.json();
@@ -91,13 +91,13 @@ async function handleJob(job) {
     const result = await executeAction(job.action, job.params || {});
     await fetch(`${BRIDGE_URL}/result`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-Chrome-Bridge": "1" },
       body: JSON.stringify({ id: job.id, result }),
     });
   } catch (err) {
     await fetch(`${BRIDGE_URL}/result`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-Chrome-Bridge": "1" },
       body: JSON.stringify({ id: job.id, error: err.message || String(err) }),
     });
   } finally {
@@ -145,9 +145,24 @@ const KEY_CODES = {
   Home: 36, End: 35, PageUp: 33, PageDown: 34,
 };
 
+// Real key codes for punctuation. Using charCodeAt here is wrong: "." is 46 (Delete), "$" is 36 (Home).
+const PUNCT_CODES = {
+  ";": 186, ":": 186, "=": 187, "+": 187, ",": 188, "<": 188, "-": 189, "_": 189, ".": 190, ">": 190,
+  "/": 191, "?": 191, "`": 192, "~": 192, "[": 219, "{": 219, "\\": 220, "|": 220, "]": 221, "}": 221, "'": 222, '"': 222,
+};
+
+// "Control+V" -> modifiers + key. A lone "+" or " " is a real character, not Enter.
+function parseCombo(combo) {
+  const c = String(combo || "Enter");
+  if (c === " ") return { rawKey: "Space", mods: [] };
+  if (c === "+") return { rawKey: "+", mods: [] };
+  if (c.endsWith("++")) return { rawKey: "+", mods: c.slice(0, -2).split("+").map((s) => s.trim()) };
+  const parts = c.split("+").map((s) => s.trim());
+  return { rawKey: parts.pop() || "Enter", mods: parts };
+}
+
 async function dbgPressKey(tabId, combo) {
-  const parts = String(combo || "Enter").split("+").map((s) => s.trim());
-  const rawKey = parts.pop() || "Enter";
+  const { rawKey, mods: parts } = parseCombo(combo);
   const modsSet = new Set(parts.map((m) => m.toLowerCase()));
   let modifiers = 0;
   if (modsSet.has("alt")) modifiers |= 1;
@@ -156,19 +171,20 @@ async function dbgPressKey(tabId, combo) {
   if (modsSet.has("shift")) modifiers |= 8;
   const key = rawKey === "Space" ? " " : rawKey;
   const code = KEY_CODES[rawKey] ? rawKey : (key.length === 1 && /[a-z]/i.test(key) ? "Key" + key.toUpperCase() : rawKey);
-  const vk = KEY_CODES[rawKey] || (key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0);
+  const vk = KEY_CODES[rawKey] || (/^[a-z0-9]$/i.test(key) ? key.toUpperCase().charCodeAt(0) : PUNCT_CODES[key] || 0);
   const isPrintable = key.length === 1 && !(modifiers & 2) && !(modifiers & 4) && !(modifiers & 1);
+  // Characters must travel inside the key event. Sending them as separate text makes
+  // Google Sheets open the cell for typing, so Space could not tick a checkbox.
   await dbgSend(tabId, "Input.dispatchKeyEvent", {
-    type: "rawKeyDown",
+    type: isPrintable ? "keyDown" : "rawKeyDown",
+    ...(isPrintable ? { text: key, unmodifiedText: key } : {}),
     key,
     code,
     windowsVirtualKeyCode: vk,
     nativeVirtualKeyCode: vk,
     modifiers,
   });
-  if (isPrintable) {
-    await dbgSend(tabId, "Input.insertText", { text: key });
-  } else if (rawKey === "Enter") {
+  if (rawKey === "Enter") {
     await dbgSend(tabId, "Input.dispatchKeyEvent", {
       type: "char",
       key,
@@ -283,6 +299,147 @@ async function runInTab(tabId, func, args = []) {
     args,
   });
   return res?.[0]?.result;
+}
+
+// ---------- Google Sheets helpers ----------
+
+// Sheet actions run one at a time, so two calls can never mix their typing.
+let sheetQueue = Promise.resolve();
+function runSheetJob(fn) {
+  const job = sheetQueue.then(fn);
+  sheetQueue = job.catch(() => {});
+  return job;
+}
+
+const cleanCell = (v) => String(v ?? "").replace(/[\u200b\ufeff]/g, "").replace(/\u00a0/g, " ").replace(/\r/g, "").trim();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function getSheetTab(tabId) {
+  const tab = await getTargetTab(tabId);
+  if (!/^https:\/\/docs\.google\.com\/spreadsheets\//.test(tab.url || "")) {
+    throw new Error("This tab is not a Google Sheet. Pass the sheet's tabId (see chrome_list_tabs).");
+  }
+  return tab;
+}
+
+async function sheetState(tabId) {
+  const st = await runInTab(tabId, () => {
+    const nb = document.querySelector("#t-name-box");
+    const fb = document.querySelector("#t-formula-bar-input .cell-input") || document.querySelector('[aria-label="Formula bar"]');
+    const box = document.querySelector("#waffle-rich-text-editor")?.closest(".input-box");
+    const alertBox = [...document.querySelectorAll('.modal-dialog[role="alertdialog"]')].find((e) => e.getBoundingClientRect().height > 2);
+    return {
+      editing: !!box && box.getBoundingClientRect().top > -1000, // Sheets parks the editor off-screen when closed
+      alert: alertBox ? alertBox.innerText : "",
+      cell: nb ? nb.value.trim().toUpperCase() : "",
+      value: fb ? fb.innerText : null,
+      gid: (location.hash.match(/gid=(\d+)/) || location.search.match(/gid=(\d+)/) || [])[1] || "0",
+    };
+  });
+  if (!st || st.value === null) throw new Error("Google Sheets editor not found on this tab.");
+  return { cell: st.cell, value: cleanCell(st.value), gid: st.gid, editing: !!st.editing, alert: cleanCell(st.alert).replace(/\s+/g, " ") };
+}
+
+// Closes a "There was a problem" pop-up and returns its text. Left open, it blocks everything after it.
+async function closeSheetAlert(tabId) {
+  const { alert } = await sheetState(tabId);
+  if (!alert) return "";
+  await dbgPressKey(tabId, "Escape");
+  await sleep(300);
+  if ((await sheetState(tabId)).alert) throw new Error(`A pop-up is blocking the sheet: "${alert.slice(0, 200)}". Ask the user to close it.`);
+  return alert;
+}
+
+// Jumps with the sheet's own range link instead of typing in the name box, then proves it landed.
+async function sheetGoto(tabId, ref, gid) {
+  if (!/^[A-Z]{1,3}[1-9]\d*$/.test(ref)) throw new Error(`Invalid cell "${ref}". Use one cell like I5.`);
+  await closeSheetAlert(tabId);
+  const now = await sheetState(tabId);
+  if (now.editing) {
+    throw new Error(`Cell ${now.cell} is open for typing. Nothing was written. Ask the user to finish, or to press Escape in the sheet.`);
+  }
+  const target = gid === undefined || gid === null || gid === "" ? now.gid : String(gid);
+  if (!/^\d+$/.test(target)) throw new Error(`Invalid gid "${target}".`);
+  await runInTab(tabId, (g, r) => {
+    const hash = `#gid=${g}&range=${r}`;
+    if (location.hash === hash) history.replaceState(history.state, "", `#gid=${g}`);
+    location.hash = hash;
+  }, [target, ref]);
+  let last = null;
+  const end = Date.now() + 8000;
+  while (Date.now() < end) {
+    await sleep(250);
+    const st = await sheetState(tabId);
+    // Same cell, tab and value twice in a row: the formula bar has caught up.
+    if (last && st.cell === ref && st.gid === target && last.cell === ref && last.value === st.value) return st;
+    last = st;
+  }
+  throw new Error(`Could not go to ${ref} (sheet is on ${last?.cell || "unknown"}). Nothing was written.`);
+}
+
+async function sheetWrite(tabId, ref, val, gid, overwrite) {
+  const before = await sheetGoto(tabId, ref, gid);
+  const isBox = /^(TRUE|FALSE)$/.test(before.value);
+  if (isBox) {
+    if (/^(true|yes|checked|1)$/i.test(val)) val = "TRUE";
+    else if (/^(false|no|unchecked|0)$/i.test(val)) val = "FALSE";
+    else if (overwrite !== true) throw new Error(`${ref} is a checkbox (${before.value}). Use TRUE to tick it. Nothing was written.`);
+  }
+  const tickOnly = isBox && before.value === "FALSE" && val === "TRUE"; // ticking an empty box replaces no data
+  if (before.value === val) return { cell: ref, written: val, verified: true, note: "Cell already had this value." };
+  if (before.value && !tickOnly && overwrite !== true) {
+    throw new Error(`${ref} already contains "${before.value.slice(0, 80)}". Nothing was written. Ask the user before using overwrite: true.`);
+  }
+
+  const sel = "#t-formula-bar-input .cell-input";
+  await dbgClickSelector(tabId, sel);
+  const focused = await runInTab(tabId, (s) => {
+    const fb = document.querySelector(s);
+    if (!fb) return false;
+    fb.focus();
+    const r = document.createRange();
+    r.selectNodeContents(fb);
+    const w = window.getSelection();
+    w.removeAllRanges();
+    w.addRange(r);
+    return document.activeElement === fb;
+  }, [sel]);
+  if (!focused) {
+    await dbgPressKey(tabId, "Escape");
+    throw new Error("Could not open the formula bar. Nothing was written.");
+  }
+  if (before.value) await dbgPressKey(tabId, "Backspace");
+  if (val) await dbgTypeText(tabId, val);
+  await sleep(250);
+
+  // Check the text BEFORE pressing Enter. Escape cancels, so a wrong value is never saved.
+  let typed = await sheetState(tabId);
+  if (val && typed.value !== val && typed.value.toLowerCase().startsWith(val.toLowerCase())) {
+    await dbgPressKey(tabId, "Delete"); // drop Sheets' autocomplete suggestion
+    await sleep(150);
+    typed = await sheetState(tabId);
+  }
+  if (typed.value !== val || typed.cell !== ref) {
+    await dbgPressKey(tabId, "Escape");
+    throw new Error(`Typing check failed for ${ref} (saw "${typed.value.slice(0, 80)}" in ${typed.cell}). Cancelled, nothing was saved.`);
+  }
+  await dbgPressKey(tabId, "Enter");
+  await sleep(500);
+
+  const rejected = await closeSheetAlert(tabId);
+  if (rejected) throw new Error(`Google Sheets refused "${val.slice(0, 80)}" in ${ref}. Nothing was saved. ${rejected.slice(0, 400)}`);
+
+  let after;
+  try {
+    after = await sheetGoto(tabId, ref, before.gid);
+  } catch {
+    return { cell: ref, written: val, verified: false, now: null, note: "Saved, but could not re-read the cell. Read it again before doing anything else. Do not write it twice." };
+  }
+  if (after.value === val) return { cell: ref, written: val, verified: true };
+  return {
+    cell: ref, written: val, verified: false, now: after.value,
+    note: "The cell shows a different value. This is normal for dates and money, which Sheets reformats. Otherwise stop and tell the user. Do not undo.",
+  };
 }
 
 async function executeAction(action, p) {
@@ -466,13 +623,19 @@ async function executeAction(action, p) {
         }
         if (!el) throw new Error(`Element not found (selector=${selector || ""}, text=${text || ""})`);
         const pos = await moveCursor(el);
-        return { clicked: (el.innerText || el.value || el.tagName).trim().slice(0, 80), x: pos.x, y: pos.y };
+        if (el.tagName === "INPUT" && (el.type === "checkbox" || el.type === "radio")) {
+          el.click();
+          return { clicked: (el.innerText || el.value || el.tagName).trim().slice(0, 80), x: pos.x, y: pos.y, domClicked: true };
+        }
+        return { clicked: (el.innerText || el.value || el.tagName).trim().slice(0, 80), x: pos.x, y: pos.y, domClicked: false };
       }, [p.selector || "", p.text || ""]);
 
-      // Dispatch a real trusted mouse click via chrome.debugger
-      await dbgSend(tab.id, "Input.dispatchMouseEvent", { type: "mouseMoved", x: loc.x, y: loc.y });
-      await dbgSend(tab.id, "Input.dispatchMouseEvent", { type: "mousePressed", x: loc.x, y: loc.y, button: "left", clickCount: 1 });
-      await dbgSend(tab.id, "Input.dispatchMouseEvent", { type: "mouseReleased", x: loc.x, y: loc.y, button: "left", clickCount: 1 });
+      // Dispatch a real trusted mouse click via chrome.debugger (skip if already toggled checkbox/radio in DOM)
+      if (!loc.domClicked) {
+        await dbgSend(tab.id, "Input.dispatchMouseEvent", { type: "mouseMoved", x: loc.x, y: loc.y });
+        await dbgSend(tab.id, "Input.dispatchMouseEvent", { type: "mousePressed", x: loc.x, y: loc.y, button: "left", clickCount: 1 });
+        await dbgSend(tab.id, "Input.dispatchMouseEvent", { type: "mouseReleased", x: loc.x, y: loc.y, button: "left", clickCount: 1 });
+      }
       return { clicked: true, text: loc.clicked, x: loc.x, y: loc.y };
     }
 
@@ -501,7 +664,7 @@ async function executeAction(action, p) {
         const findField = (sel, lbl) => {
           if (sel) {
             const direct = document.querySelector(sel);
-            if (direct) return direct;
+            if (direct) return { el: direct, matchedLabel: sel };
           }
           const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
           const q = norm(lbl || sel || "");
@@ -520,7 +683,23 @@ async function executeAction(action, p) {
             const gf = el.closest('[role="listitem"]')?.querySelector('[role="heading"]');
             if (gf) text += " " + gf.innerText;
             const nt = norm(text);
-            if (nt && (nt.includes(q) || q.includes(nt))) return el;
+            if (nt && nt === q) return { el, matchedLabel: text.trim().slice(0, 80) };
+          }
+          for (const el of fields) {
+            let text = [el.getAttribute("aria-label"), el.placeholder, el.name, el.id].filter(Boolean).join(" ");
+            if (el.getAttribute("aria-labelledby")) {
+              text += " " + el.getAttribute("aria-labelledby").split(/\s+/).map((id) => document.getElementById(id)?.innerText || "").join(" ");
+            }
+            if (el.id) {
+              const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+              if (l) text += " " + l.innerText;
+            }
+            const pl = el.closest("label");
+            if (pl) text += " " + pl.innerText;
+            const gf = el.closest('[role="listitem"]')?.querySelector('[role="heading"]');
+            if (gf) text += " " + gf.innerText;
+            const nt = norm(text);
+            if (nt && nt.includes(q)) return { el, matchedLabel: text.trim().slice(0, 80) };
           }
           return null;
         };
@@ -550,12 +729,15 @@ async function executeAction(action, p) {
             if (opt) el.value = opt.value;
             el.dispatchEvent(new Event("change", { bubbles: true }));
           } else {
+            const isCombo = el.getAttribute("role") === "combobox" || el.getAttribute("aria-autocomplete") || el.getAttribute("aria-haspopup") === "listbox";
+            if (isCombo) { el.click(); await new Promise((r) => setTimeout(r, 200)); }
             const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
             const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
             const setRaw = (v) => { if (setter) setter.call(el, v); else el.value = v; };
             setRaw("");
             el.dispatchEvent(new Event("input", { bubbles: true }));
             const tokens = val.match(/\S+\s*/g) || [val];
+            const delay = val.length > 80 ? 35 : 90;
             let cur = "";
             for (const tok of tokens) {
               cur += tok;
@@ -564,19 +746,27 @@ async function executeAction(action, p) {
               el.dispatchEvent(new KeyboardEvent("keydown", { key: tok.slice(-1), bubbles: true }));
               el.dispatchEvent(new Event("input", { bubbles: true }));
               el.dispatchEvent(new KeyboardEvent("keyup", { key: tok.slice(-1), bubbles: true }));
-              await new Promise((r) => setTimeout(r, 100 + Math.floor(Math.random() * 140)));
+              await new Promise((r) => setTimeout(r, delay + Math.floor(Math.random() * 40)));
             }
             el.dispatchEvent(new Event("change", { bubbles: true }));
             hideKey();
+            if (isCombo) {
+              await new Promise((r) => setTimeout(r, 350));
+              const vLow = val.toLowerCase().trim();
+              const opts = [...document.querySelectorAll('[role="option"], [role="listbox"] li, [class*="option"]')].filter((o) => o.offsetParent !== null);
+              const pick = opts.find((o) => (o.innerText || "").trim().toLowerCase() === vLow)
+                || opts.find((o) => (o.innerText || "").trim().toLowerCase().includes(vLow));
+              if (pick) pick.click();
+            }
           }
           await new Promise((r) => setTimeout(r, 150));
           el.style.outline = prevOutline;
           el.blur();
         };
-        const el = findField(selector, label);
-        if (!el) throw new Error(`Field not found (selector=${selector || ""}, label=${label || ""})`);
-        await setVal(el, String(value));
-        return { filled: label || selector, tag: el.tagName.toLowerCase() };
+        const found = findField(selector, label);
+        if (!found) throw new Error(`Field not found (selector=${selector || ""}, label=${label || ""})`);
+        await setVal(found.el, String(value));
+        return { filled: label || selector, matchedLabel: found.matchedLabel, tag: found.el.tagName.toLowerCase(), valueNow: found.el.value };
       }, [p.selector || "", p.label || "", p.value ?? ""]);
     }
 
@@ -676,7 +866,7 @@ async function executeAction(action, p) {
               const gf = e.closest('[role="listitem"]')?.querySelector('[role="heading"]');
               if (gf) t += " " + gf.innerText;
               const nt = norm(t);
-              return nt && (nt.includes(q) || q.includes(nt));
+              return nt && nt.includes(q);
             });
           }
           if (el) {
@@ -911,71 +1101,24 @@ async function executeAction(action, p) {
     }
 
     case "chrome_read_cell": {
-      const tab = await getTargetTab(p.tabId);
-      await ensureAiGroup(tab.id);
-      const ref = String(p.cell || p.ref || "").trim().toUpperCase();
-      if (ref) {
-        const before = await runInTab(tab.id, () => (document.querySelector("#t-name-box")?.value || "").trim().toUpperCase());
-        await dbgClickSelector(tab.id, "#t-name-box", true);
-        await runInTab(tab.id, () => { const nb = document.querySelector("#t-name-box"); if (nb) { nb.focus(); nb.value = ""; } });
-        await dbgTypeText(tab.id, ref);
-        await dbgPressKey(tab.id, "Enter");
-        await new Promise((r) => setTimeout(r, 400));
-        const actual = await runInTab(tab.id, () => (document.querySelector("#t-name-box")?.value || "").trim().toUpperCase());
-        if (actual !== ref && actual === before) {
-          throw new Error(`Failed to navigate to ${ref} (sheet stayed on ${actual || "unknown"})`);
-        }
-      }
-      return await runInTab(tab.id, () => {
-        const nb = document.querySelector("#t-name-box");
-        const fb = document.querySelector("#t-formula-bar-input .cell-input") || document.querySelector('[aria-label="Formula bar"]');
-        return { cell: nb ? nb.value.trim() : "", value: fb ? fb.innerText.trim() : "" };
+      return await runSheetJob(async () => {
+        const tab = await getSheetTab(p.tabId);
+        const ref = String(p.cell || p.ref || "").trim().toUpperCase();
+        const st = ref ? await sheetGoto(tab.id, ref, p.gid) : await sheetState(tab.id);
+        return { cell: st.cell, value: st.value };
       });
     }
 
     case "chrome_write_cell": {
-      const tab = await getTargetTab(p.tabId);
-      await ensureAiGroup(tab.id);
-      await chrome.tabs.update(tab.id, { active: true });
-      await chrome.windows.update(tab.windowId, { focused: true });
-      await new Promise((r) => setTimeout(r, 150));
-      const ref = String(p.cell || p.ref || "").trim().toUpperCase();
-      const val = String(p.value ?? "");
-      if (ref) {
-        await dbgClickSelector(tab.id, "#t-name-box", true);
-        await runInTab(tab.id, () => { const nb = document.querySelector("#t-name-box"); if (nb) { nb.focus(); nb.value = ""; } });
-        await dbgTypeText(tab.id, ref);
-        await dbgPressKey(tab.id, "Enter");
-        await new Promise((r) => setTimeout(r, 350));
-      }
-      const editorSel = await runInTab(tab.id, () => {
-        if (document.querySelector("#waffle-rich-text-editor")?.offsetParent !== null) return "#waffle-rich-text-editor";
-        if (document.querySelector("#t-formula-bar-input .cell-input")) return "#t-formula-bar-input .cell-input";
-        return "#waffle-rich-text-editor";
+      return await runSheetJob(async () => {
+        const tab = await getSheetTab(p.tabId);
+        const ref = String(p.cell || p.ref || "").trim().toUpperCase();
+        if (!ref) throw new Error("Pass the cell to write, like I5.");
+        await chrome.tabs.update(tab.id, { active: true });
+        await chrome.windows.update(tab.windowId, { focused: true });
+        await sleep(150);
+        return await sheetWrite(tab.id, ref, cleanCell(p.value), p.gid, p.overwrite);
       });
-      await dbgClickSelector(tab.id, editorSel);
-      await runInTab(tab.id, (sel) => {
-        const fb = document.querySelector(sel);
-        if (!fb) throw new Error("Sheets editor not found");
-        fb.focus();
-        const r = document.createRange();
-        r.selectNodeContents(fb);
-        const s = window.getSelection();
-        s.removeAllRanges();
-        s.addRange(r);
-      }, [editorSel]);
-      await new Promise((r) => setTimeout(r, 100));
-      await dbgPressKey(tab.id, "Backspace");
-      await new Promise((r) => setTimeout(r, 100));
-      if (val) {
-        for (const ch of val) {
-          await dbgPressKey(tab.id, ch === " " ? "Space" : ch);
-        }
-        await new Promise((r) => setTimeout(r, 150));
-      }
-      await dbgPressKey(tab.id, "Enter");
-      await new Promise((r) => setTimeout(r, 350));
-      return { cell: ref || "active", written: val };
     }
 
     case "chrome_eval": {

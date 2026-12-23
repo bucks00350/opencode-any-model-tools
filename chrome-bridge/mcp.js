@@ -244,18 +244,20 @@ const TOOLS = [
     description: "Google Sheets: read the value of a specific cell by reference (e.g. 'I5').",
     inputSchema: {
       type: "object",
-      properties: { cell: { type: "string", description: "Cell ref like 'I5'" }, tabId: { type: "number" } },
+      properties: { cell: { type: "string", description: "Cell ref like 'I5'" }, gid: { type: "string", description: "Sheet tab id, the number after gid= in the URL (default: the open sheet tab)" }, tabId: { type: "number" } },
       required: ["cell"],
     },
   },
   {
     name: "chrome_write_cell",
-    description: "Google Sheets: write a value directly into a specific cell by reference (e.g. 'I5').",
+    description: "Google Sheets: write a value into one cell (e.g. 'I5'). Checks the cell before and after. For a checkbox use TRUE. For a dropdown use the exact option text; a wrong one returns the allowed options. Refuses to replace existing data unless overwrite is true; ask the user first.",
     inputSchema: {
       type: "object",
       properties: {
         cell: { type: "string", description: "Cell ref like 'I5'" },
-        value: { type: "string", description: "Text to write into the cell" },
+        value: { type: "string", description: "Text to write into the cell (TRUE ticks a checkbox)" },
+        overwrite: { type: "boolean", description: "Replace existing data. Only after the user says yes (default false)" },
+        gid: { type: "string", description: "Sheet tab id, the number after gid= in the URL (default: the open sheet tab)" },
         tabId: { type: "number" },
       },
       required: ["cell", "value"],

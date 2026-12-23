@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "Universal AI Chrome Bridge",
+  "version": "1.0.0",
+  "description": "Connects your real Chrome browser to ANY AI agent or model (Claude Code, OpenCode, Cursor, custom APIs).",
+  "permissions": [
+    "tabs",
+    "tabGroups",
+    "scripting",
+    "activeTab",
+    "storage",
+    "alarms",
+    "downloads",
+    "webRequest",
+    "debugger",
+    "sidePanel"
+  ],
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "host_permissions": [
+    "<all_urls>",
+    "http://127.0.0.1:4142/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Universal AI Chrome Bridge"
+  }
+}
